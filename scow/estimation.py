@@ -641,6 +641,7 @@ def run_estimation(spec: EstimationSpec, compute: bool = True, report: bool = Tr
         parsimonious_stats = full_stats
         selected_criterion_value = full_criterion
     else:
+        insignificant = [var for var in insignificant if var not in spec.protected_variables]
         significant_binary, significant_float, significant_int_count = eliminate_variable(
             surviving_variables,
             tuple(insignificant),
