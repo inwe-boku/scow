@@ -10,7 +10,7 @@ import xarray as xr
 
 from scow.analysis_atlas import load_analysis_atlas
 from scow.logging_utils import configure_script_logging
-from scow.optimization import final_output_metadata, solve_objective_chunked
+from scow.optimization import solve_objective_chunked
 from scow.paths import opt_cost_path, opt_locations_path, opt_metadata_path
 from scow.social_cost import get_social_cost_atlas
 from scow.study import ScowStudy
@@ -100,7 +100,6 @@ def optimize_allocation(
 
     locations = solve_objective_chunked(
         cost_array,
-        artifact_key=request.artifact_key,
         objective=request.objective,
         num_slices=request.slice_count,
         num_turbines=request.num_turbines,
@@ -124,18 +123,17 @@ def optimize_allocation(
     cost_at_best_locations["CumSumEnergy"] = cost_at_best_locations["Energy"].cumsum() / 1000
     cost_at_best_locations.to_csv(cost_path)
 
-    metadata = final_output_metadata(
-        cost_array,
-        artifact_key=request.artifact_key,
-        objective=request.objective,
-        num_slices=request.slice_count,
-        num_turbines=request.num_turbines,
-        space_px=request.spacing,
-        lcoe_thresh=request.cost_threshold,
-        min_turbines=request.min_turbines,
-        max_turbines=request.max_turbines,
-        axis=0,
-    )
+    metadata = {
+        "artifact_key": request.artifact_key,
+        "objective": request.objective,
+        "spacing": int(request.spacing),
+        "num_slices": int(request.slice_count),
+        "num_turbines_mode": str(request.num_turbines),
+        "min_turbines": int(request.min_turbines),
+        "max_turbines": int(request.max_turbines),
+        "cost_threshold_eur_per_mwh": float(request.cost_threshold),
+        "axis": 0,
+    }
     metadata["generated_at_utc"] = datetime.now(timezone.utc).isoformat()
     metadata["locations_file"] = locations_path.name
     metadata["cost_file"] = cost_path.name

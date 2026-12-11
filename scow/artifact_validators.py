@@ -23,7 +23,6 @@ STAGE4_METADATA_REQUIRED_KEYS = {
     "max_turbines",
     "cost_threshold_eur_per_mwh",
     "axis",
-    "final_fingerprint",
     "generated_at_utc",
     "locations_file",
     "cost_file",
@@ -77,9 +76,6 @@ def validate_stage4_metadata(
         )
     if metadata["cost_file"] != expected_cost:
         raise ValueError(f"Metadata cost_file {metadata['cost_file']} does not match expected {expected_cost}")
-
-    if not str(metadata["final_fingerprint"]).strip():
-        raise ValueError("stage-4 metadata final_fingerprint must be non-empty")
 
     return metadata
 

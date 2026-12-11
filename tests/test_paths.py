@@ -8,14 +8,11 @@ def test_path_helpers_create_missing_directories(tmp_path, monkeypatch):
 
     results = paths.results_dir()
     figures = paths.figures_dir()
-    opt = paths.opt_dir()
 
     assert results == tmp_path / "data" / "results"
     assert figures == tmp_path / "figures"
-    assert opt == tmp_path / "opt"
     assert results.is_dir()
     assert figures.is_dir()
-    assert opt.is_dir()
     assert (tmp_path / "data").is_dir()
 
 

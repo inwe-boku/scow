@@ -83,7 +83,6 @@ def test_stage4_to_stage5_artifact_handoff_smoke(tmp_path, monkeypatch):
                     "max_turbines": 6000,
                     "cost_threshold_eur_per_mwh": 75.0 if objective == "lcoe" else 125.0,
                     "axis": 0,
-                    "final_fingerprint": f"{objective}-fingerprint",
                     "generated_at_utc": "2026-03-14T00:00:00+00:00",
                     "locations_file": f"opt_locations_2014_{objective}.csv",
                     "cost_file": f"opt_cost_2014_{objective}.csv",

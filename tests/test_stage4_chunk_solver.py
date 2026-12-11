@@ -6,7 +6,6 @@ import xarray as xr
 from scow.optimization import (
     candidate_frame,
     conflict_edges,
-    final_output_metadata,
     reconstruct_chunk,
     solve_chunk_gurobi,
 )
@@ -107,56 +106,3 @@ def test_solve_chunk_gurobi_prefers_low_cost_non_conflicting_sites():
 
     assert selected.to_dict(orient="records") == [{"l": 0, "b": 0}, {"l": 1, "b": 1}]
     assert info["solution_count"] >= 1
-
-
-def test_final_output_metadata_fingerprint_is_stable_and_sensitive_to_settings():
-    cost_array = xr.DataArray(
-        np.array(
-            [
-                [1.0, 2.0, np.nan, 5.0],
-                [1.5, 2.5, 3.5, np.nan],
-            ]
-        ),
-        dims=("y", "x"),
-        coords={"y": [0, 1], "x": [0, 1, 2, 3]},
-    )
-
-    first = final_output_metadata(
-        cost_array,
-        artifact_key="2014",
-        objective="lcoe",
-        num_slices=2,
-        num_turbines="auto",
-        space_px=2,
-        lcoe_thresh=75.0,
-        min_turbines=1,
-        max_turbines=10,
-    )
-    second = final_output_metadata(
-        cost_array,
-        artifact_key="2014",
-        objective="lcoe",
-        num_slices=2,
-        num_turbines="auto",
-        space_px=2,
-        lcoe_thresh=75.0,
-        min_turbines=1,
-        max_turbines=10,
-    )
-    changed = final_output_metadata(
-        cost_array,
-        artifact_key="2014",
-        objective="lcoe",
-        num_slices=2,
-        num_turbines="auto",
-        space_px=3,
-        lcoe_thresh=75.0,
-        min_turbines=1,
-        max_turbines=10,
-    )
-
-    assert first["final_fingerprint"] == second["final_fingerprint"]
-    assert first["final_fingerprint"] != changed["final_fingerprint"]
-    assert first["min_turbines"] == 1
-    assert first["max_turbines"] == 10
-    assert first["cost_threshold_eur_per_mwh"] == 75.0

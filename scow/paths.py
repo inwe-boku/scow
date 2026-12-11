@@ -29,12 +29,6 @@ def figures_dir() -> Path:
     return path
 
 
-def opt_dir() -> Path:
-    path = repo / "opt"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
-
-
 def design_matrix_path(scenario: str) -> Path:
     return processed_dir() / f"dc_data_{scenario}.csv"
 
@@ -92,14 +86,6 @@ def opt_cost_path(scenario: str, objective: str) -> Path:
 
 def opt_metadata_path(scenario: str, objective: str) -> Path:
     return results_dir() / f"opt_meta_{scenario}_{objective}.json"
-
-
-def chunk_locations_cache_path(scenario: str, objective: str, chunk: int) -> Path:
-    return opt_dir() / f"chunk_locations_{scenario}_{objective}_{chunk}.parquet"
-
-
-def chunk_locations_meta_path(scenario: str, objective: str, chunk: int) -> Path:
-    return opt_dir() / f"chunk_locations_{scenario}_{objective}_{chunk}.json"
 
 
 def latex_estimates_path(scenario: str, output_label: str | None = None) -> Path:

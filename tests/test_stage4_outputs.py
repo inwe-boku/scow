@@ -30,7 +30,6 @@ def _write_stage4_bundle(tmp_path, monkeypatch, *, objective="lcoe", include_obj
         "max_turbines": 6000,
         "cost_threshold_eur_per_mwh": 75.0,
         "axis": 0,
-        "final_fingerprint": "abc123",
         "generated_at_utc": "2026-03-14T00:00:00+00:00",
         "locations_file": f"opt_locations_2014_{objective}.csv",
         "cost_file": f"opt_cost_2014_{objective}.csv",

@@ -2,17 +2,13 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import logging
-from pathlib import Path
 
 import gurobipy as gp
 import numpy as np
 import pandas as pd
 from gurobipy import GRB
 
-from scow.paths import chunk_locations_cache_path, chunk_locations_meta_path
 from scow.utils import calculate_num_turbines
 
 
@@ -167,135 +163,9 @@ def solve_chunk_gurobi(
     }
 
 
-def _chunk_cost_fingerprint(chunk_map) -> str:
-    chunk_values = np.asarray(chunk_map.to_numpy(dtype=np.float64, copy=False))
-    return hashlib.sha256(chunk_values.tobytes()).hexdigest()
-
-
-def _hash_chunk_metadata_list(metadata_list) -> str:
-    payload = json.dumps(metadata_list, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
-
-
-def _chunk_cache_metadata(
-    *,
-    artifact_key: str,
-    objective: str,
-    chunk_index: int,
-    chunk_info,
-    space_px: int,
-    num_slices: int,
-    num_turbines,
-    lcoe_thresh: float,
-    mip_gap: float,
-    time_limit_s: int | None,
-):
-    return {
-        "artifact_key": artifact_key,
-        "objective": objective,
-        "chunk_index": int(chunk_index),
-        "axis": int(chunk_info["axis"]),
-        "x_start": int(chunk_info["x_start"]),
-        "x_stop": int(chunk_info["x_stop"]),
-        "spacing": int(space_px),
-        "num_slices": int(num_slices),
-        "num_turbines_mode": str(num_turbines),
-        "resolved_num_turbines": int(chunk_info["resolved_num_turbines"]),
-        "lcoe_thresh": float(lcoe_thresh),
-        "mip_gap": float(mip_gap),
-        "time_limit_s": None if time_limit_s is None else int(time_limit_s),
-        "cost_fingerprint": _chunk_cost_fingerprint(chunk_info["chunk_map"]),
-    }
-
-
-def _load_cached_chunk(cache_path: Path, meta_path: Path, expected_metadata):
-    if not cache_path.exists() or not meta_path.exists():
-        return None
-
-    try:
-        cached_metadata = json.loads(meta_path.read_text())
-        if cached_metadata != expected_metadata:
-            return None
-        cached = pd.read_parquet(cache_path)
-    except Exception as exc:
-        logging.warning("Could not read cached chunk %s: %s", cache_path, exc)
-        return None
-
-    required_columns = {"l", "b"}
-    if set(cached.columns) != required_columns:
-        return None
-
-    cached[["l", "b"]] = cached[["l", "b"]].astype(int)
-    return cached.sort_values(["l", "b"]).reset_index(drop=True)
-
-
-def _write_chunk_cache(cache_path: Path, meta_path: Path, locations, metadata):
-    locations[["l", "b"]].astype(int).to_parquet(cache_path, index=False)
-    meta_path.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
-
-
-def final_output_metadata(
-    cost_array,
-    *,
-    artifact_key: str,
-    objective: str,
-    num_slices: int,
-    num_turbines,
-    space_px: int,
-    lcoe_thresh: float,
-    min_turbines: int,
-    max_turbines: int,
-    axis: int = 0,
-    mip_gap: float = 0.01,
-    time_limit_s: int | None = None,
-):
-    """Build final stage-4 output metadata from the current chunk-cache contract."""
-    chunk_metadata = []
-    for chunk_index in range(num_slices):
-        chunk_info = reconstruct_chunk(
-            cost_array,
-            chunk_index=chunk_index,
-            num_slices=num_slices,
-            num_turbines=num_turbines,
-            space_px=space_px,
-            lcoe_thresh=lcoe_thresh,
-            min_turbines=min_turbines,
-            max_turbines=max_turbines,
-            axis=axis,
-        )
-        chunk_metadata.append(
-            _chunk_cache_metadata(
-                artifact_key=artifact_key,
-                objective=objective,
-                chunk_index=chunk_index,
-                chunk_info=chunk_info,
-                space_px=space_px,
-                num_slices=num_slices,
-                num_turbines=num_turbines,
-                lcoe_thresh=lcoe_thresh,
-                mip_gap=mip_gap,
-                time_limit_s=time_limit_s,
-            )
-        )
-
-    return {
-        "artifact_key": artifact_key,
-        "objective": objective,
-        "spacing": int(space_px),
-        "num_slices": int(num_slices),
-        "num_turbines_mode": str(num_turbines),
-        "min_turbines": int(min_turbines),
-        "max_turbines": int(max_turbines),
-        "cost_threshold_eur_per_mwh": float(lcoe_thresh),
-        "axis": int(axis),
-        "final_fingerprint": _hash_chunk_metadata_list(chunk_metadata),
-    }
-
-
 def solve_objective_chunked(
     cost_array,
     *,
-    artifact_key: str,
     objective: str,
     num_slices: int,
     num_turbines,
@@ -308,7 +178,7 @@ def solve_objective_chunked(
     mip_gap: float = 0.01,
     time_limit_s: int | None = None,
 ):
-    """Solve one objective across all chunks using Python-native chunk caching."""
+    """Solve one objective across all chunks."""
     chunk_results = []
 
     for chunk_index in range(num_slices):
@@ -323,27 +193,6 @@ def solve_objective_chunked(
             max_turbines=max_turbines,
             axis=axis,
         )
-        metadata = _chunk_cache_metadata(
-            artifact_key=artifact_key,
-            objective=objective,
-            chunk_index=chunk_index,
-            chunk_info=chunk_info,
-            space_px=space_px,
-            num_slices=num_slices,
-            num_turbines=num_turbines,
-            lcoe_thresh=lcoe_thresh,
-            mip_gap=mip_gap,
-            time_limit_s=time_limit_s,
-        )
-        cache_path = chunk_locations_cache_path(artifact_key, objective, chunk_index)
-        meta_path = chunk_locations_meta_path(artifact_key, objective, chunk_index)
-        cached = _load_cached_chunk(cache_path, meta_path, metadata)
-
-        if cached is not None:
-            logging.info("Reusing Python-native chunk cache: %s", cache_path.name)
-            chunk_results.append(cached)
-            continue
-
         candidates = candidate_frame(chunk_info["chunk_map"])
         if candidates.empty:
             if chunk_info["resolved_num_turbines"] > 0:
@@ -372,7 +221,6 @@ def solve_objective_chunked(
             solve_info["objective_value"],
             solve_info["mip_gap"],
         )
-        _write_chunk_cache(cache_path, meta_path, locations, metadata)
         chunk_results.append(locations)
 
     locations = pd.concat(chunk_results, ignore_index=True)

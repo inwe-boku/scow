@@ -1,15 +1,13 @@
 # %% imports
-import json
 import logging
 import subprocess
-import hashlib
 from pathlib import Path
 import numpy as np
 import pandas as pd
 import geopandas as gpd
 from scipy.stats import t
 from config import rdir, replication_seed
-from scow.paths import coefs_path, design_matrix_path, loglik_path, stage2_metadata_path
+from scow.paths import coefs_path, loglik_path, stage2_metadata_path
 
 
 def _raise_if_nan(frame, columns, run_name, artifact_name):
@@ -34,77 +32,6 @@ def _raise_if_nan_series(series, labels, run_name, artifact_name):
         f"NaN detected in {artifact_name} for run {run_name}. "
         f"Affected fields: {', '.join(failing)}"
     )
-
-
-def _cached_run_matches_terms(
-    data_file,
-    run_name,
-    expected_terms,
-    *,
-    num_runs,
-    seed,
-    integer_count,
-    output_label=None,
-):
-    coef_file = coefs_path(data_file, _artifact_run_name(run_name), output_label=output_label)
-    loglik_file = loglik_path(data_file, _artifact_run_name(run_name), output_label=output_label)
-    metadata_file = stage2_metadata_path(data_file, _artifact_run_name(run_name), output_label=output_label)
-
-    if not coef_file.exists() or not loglik_file.exists() or not metadata_file.exists():
-        return False
-
-    ests = pd.read_csv(coef_file)
-    if {'estimate', 'std.error', 'statistic', 'p.value'} - set(ests.columns):
-        return False
-    if ests[['estimate', 'std.error', 'statistic', 'p.value']].isna().any().any():
-        return False
-
-    cached_terms = set(ests['term'].dropna().unique())
-    if cached_terms != set(expected_terms):
-        return False
-
-    loglik = pd.read_csv(loglik_file)
-    required_stats = ['logLik', 'null.logLik', 'AIC', 'BIC', 'r.squared', 'adj.r.squared', 'nobs']
-    if set(required_stats) - set(loglik.columns):
-        return False
-    if loglik[required_stats].isna().any().any():
-        return False
-
-    try:
-        metadata = json.loads(metadata_file.read_text())
-    except (OSError, json.JSONDecodeError):
-        return False
-    if metadata.get("design_matrix_sha256") != _design_matrix_sha256(data_file):
-        return False
-    if metadata.get("artifact_key") != data_file:
-        return False
-    if metadata.get("run_name") != _artifact_run_name(run_name):
-        return False
-    if metadata.get("num_runs") != int(num_runs):
-        return False
-    if metadata.get("seed") != int(seed):
-        return False
-    if metadata.get("integer_count") != int(integer_count):
-        return False
-    if metadata.get("variables") != list(expected_terms):
-        return False
-
-    return True
-
-
-def _design_matrix_sha256(data_file):
-    path = design_matrix_path(data_file)
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def _write_stage2_design_matrix_fingerprint(metadata_path, data_file):
-    metadata = json.loads(Path(metadata_path).read_text())
-    metadata["design_matrix_sha256"] = _design_matrix_sha256(data_file)
-    Path(metadata_path).write_text(json.dumps(metadata, separators=(",", ":"), ensure_ascii=False))
 
 
 def _artifact_run_name(run_name):
@@ -173,16 +100,12 @@ def subprocess_rscript(
         source_coef = Path(work_dir) / "data" / "results" / f"spatialdc_coefs_{datafile}_{temp_run_name}.csv"
         source_loglik = Path(work_dir) / "data" / "results" / f"spatialdc_loglik_{datafile}_{temp_run_name}.csv"
         source_meta = Path(work_dir) / "data" / "results" / f"spatialdc_meta_{datafile}_{temp_run_name}.json"
-        _write_stage2_design_matrix_fingerprint(source_meta, datafile)
         target_coef = coefs_path(datafile, artifact_run_name, output_label=output_label)
         target_loglik = loglik_path(datafile, artifact_run_name, output_label=output_label)
         target_meta = stage2_metadata_path(datafile, artifact_run_name, output_label=output_label)
         source_coef.replace(target_coef)
         source_loglik.replace(target_loglik)
         source_meta.replace(target_meta)
-    else:
-        source_meta = Path(work_dir) / "data" / "results" / f"spatialdc_meta_{datafile}_{temp_run_name}.json"
-        _write_stage2_design_matrix_fingerprint(source_meta, datafile)
 
 
 def postprocess_spatialdc(work_dir, datafile, run_name, output_label=None):
@@ -262,27 +185,16 @@ def leave_one_out(
             reduced_vars = iter_dict[i][1]
             run_name = f"{name}_{var}"
             last_int = str(len([ivar for ivar in integer_variables if ivar != var]))
-            artifact_name = _artifact_run_name(run_name)
-            cached = _cached_run_matches_terms(
+            subprocess_rscript(
+                work_dir,
                 data_file,
-                artifact_name,
+                num_runs,
+                _artifact_run_name(run_name),
+                last_int,
                 reduced_vars,
-                num_runs=num_runs,
                 seed=seed,
-                integer_count=last_int,
                 output_label=output_label,
             )
-            if not cached:
-                subprocess_rscript(
-                    work_dir,
-                    data_file,
-                    num_runs,
-                    artifact_name,
-                    last_int,
-                    reduced_vars,
-                    seed=seed,
-                    output_label=output_label,
-                )
 
     # process results of runs
     run_stats = []
