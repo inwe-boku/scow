@@ -25,8 +25,6 @@ suppressPackageStartupMessages(library(tidyverse))
 suppressPackageStartupMessages(library(broom))
 suppressPackageStartupMessages(library(parallel))
 
-DEBUG <- FALSE
-
 # Function to replace colons with underscores and track original mappings
 replace_colons <- function(strings) {
   modified <- gsub(":", "_", strings)
@@ -79,68 +77,29 @@ do_estimate <- function(j){
 }
 
 main <- function() {
-  if (!DEBUG){
-    args <- commandArgs(trailingOnly = TRUE)
+  args <- commandArgs(trailingOnly = TRUE)
 
-    last <- length(args)
-    work_dir <- args[1]
-    datafile <- args[2]
-    num_runs <- as.integer(args[3])
-    specif <- args[4]
-    integer_count <- as.integer(args[5])
-    seed <- as.integer(args[6])
-    base_mod <- c(args[7:last])
-    if (is.na(num_runs) || num_runs < 1L) {
-      stop("num_runs must be a positive integer")
-    }
-    if (is.na(integer_count) || integer_count < 0L) {
-      stop("integer_count must be a non-negative integer")
-    }
-    if (is.na(seed)) {
-      stop("seed must be a valid integer")
-    }
-    if (integer_count > length(base_mod)) {
-      stop("integer_count exceeds the number of provided model variables")
-    }
-    integer_model_vars <- if (integer_count == 0L) c() else base_mod[seq_len(integer_count)]
+  last <- length(args)
+  work_dir <- args[1]
+  datafile <- args[2]
+  num_runs <- as.integer(args[3])
+  specif <- args[4]
+  integer_count <- as.integer(args[5])
+  seed <- as.integer(args[6])
+  base_mod <- c(args[7:last])
+  if (is.na(num_runs) || num_runs < 1L) {
+    stop("num_runs must be a positive integer")
   }
-
-  if (DEBUG){
-    last <- 25
-    work_dir <- '/Users/nwesec/code/scow'
-    datafile <- '2014'
-    num_runs <- 25L
-    specif <- 'debug'
-    seed <- 42L
-    integer_model_vars <- c(
-      "airports_buff",
-      "alps_convention",
-      "broadleaved",
-      #"coniferous",
-      "important_bird_areas",
-      "protected_areas:important_bird_areas",
-      "pastures",
-      "preservation",
-      "protected_areas",
-      "restricted_military_areas",
-      "water_bodies"
-    )
-    base_mod <- append(integer_model_vars, c(
-      "distance_buildings_in_greenland",
-      "distance_existing_turbines",
-      "distance_greenland_zonings",
-      "distance_other_building_land",
-      "distance_power_lines",
-      "distance_residential_buildings",
-      "distance_roads",
-      "elevation",
-      "min_lcoe",
-      "overnight_stays",
-      "slope",
-      "tree_cover_density",
-      "tree_cover_density:broadleaved",
-      "tree_cover_density:coniferous"))
+  if (is.na(integer_count) || integer_count < 0L) {
+    stop("integer_count must be a non-negative integer")
   }
+  if (is.na(seed)) {
+    stop("seed must be a valid integer")
+  }
+  if (integer_count > length(base_mod)) {
+    stop("integer_count exceeds the number of provided model variables")
+  }
+  integer_model_vars <- if (integer_count == 0L) c() else base_mod[seq_len(integer_count)]
 
   setwd(work_dir)
 
@@ -205,7 +164,7 @@ main <- function() {
   # configure number of logit model runs
   NMB_RUNS <- seq_len(num_runs)
 
-  cluster_debug <- DEBUG || identical(Sys.getenv("SCOW_R_DEBUG_CLUSTER"), "1")
+  cluster_debug <- identical(Sys.getenv("SCOW_R_DEBUG_CLUSTER"), "1")
   if (cluster_debug) {
     message("Cluster debug: Rscript=", Sys.which("Rscript"))
     message("Cluster debug: PATH=", Sys.getenv("PATH"))
