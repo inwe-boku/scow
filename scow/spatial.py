@@ -7,11 +7,8 @@ explicit function per term family. Each study has its own atlas under
 
 from __future__ import annotations
 
-import shutil
-import tempfile
 import time
 import warnings
-import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -22,11 +19,13 @@ import pandas as pd
 import pyogrio
 import rioxarray as rxr
 import xarray as xr
+from cleo.unification import Unifier
 
 from scow.studies import STUDIES
 
 # Rasterisation counts every cell a feature touches, as in the 2014 study.
 TOUCH = True
+DEM_STRIP_ROWS = 50
 
 # Filters carried over unchanged from the 2014 recipe.
 MAIN_RUNNING_WATERS = (
@@ -117,8 +116,18 @@ class Sources:
             frames.append(frame.to_crs(self.crs))
         return pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0]
 
-    def raster(self, key: str) -> xr.DataArray:
-        return rxr.open_rasterio(self.path(key), masked=True).squeeze()
+    def raster(self, key: str, like: xr.DataArray) -> xr.DataArray:
+        """Open a raster, limited to the part around ``like``."""
+        return _window(rxr.open_rasterio(self.path(key), masked=True).squeeze(), like)
+
+
+def _window(raster: xr.DataArray, like: xr.DataArray, margin_m: float = 1000) -> xr.DataArray:
+    """The part of ``raster`` around ``like``. The margin leaves interpolation at the edge unchanged."""
+    x, y = like["x"], like["y"]
+    return raster.sel(
+        x=slice(float(x.min()) - margin_m, float(x.max()) + margin_m),
+        y=slice(float(y.max()) + margin_m, float(y.min()) - margin_m),
+    )
 
 
 def _stage(atlas: cleo.Atlas, da: xr.DataArray, name: str) -> None:
@@ -195,10 +204,10 @@ NUTS_FILES = tuple(f"NUTS_RG_03M_2021_4326.{ext}" for ext in ("shp", "shx", "dbf
 
 
 def prepare_atlas_inputs(atlas_dir: Path, study: dict, repo_root: Path) -> None:
-    """Link the shared cleo inputs into the study's atlas and add the study DEM as cleo's elevation.
+    """Link the shared cleo inputs into the study's atlas.
 
     Only the expected input files are linked, one by one, into real directories. cleo then writes its
-    caches into the atlas and never into the shared folders. A DEM inside an archive is extracted once.
+    caches into the atlas and never into the shared folders.
     """
     raw = atlas_dir / "data" / "raw" / "AUT"
     gwa = [repo_root / study["gwa_raw"] / name for name in GWA_FILES]
@@ -220,32 +229,26 @@ def prepare_atlas_inputs(atlas_dir: Path, study: dict, repo_root: Path) -> None:
             if not (target / file.name).exists():
                 (target / file.name).symlink_to(file)
 
-    dem = raw / "AUT_elevation_w_bathymetry.tif"
-    source = study["sources"]["elevation"]
-    if ".zip" not in source:
-        target = repo_root / study["data_root"] / source
-        if not target.is_file():
-            raise FileNotFoundError(f"Missing study DEM: {target}")
-        if not dem.exists():
-            dem.symlink_to(target)
-        if not dem.is_symlink() or dem.resolve() != target.resolve():
-            raise RuntimeError(f"{dem} is not a link to the study DEM {target}")
-        return
-    if dem.is_symlink():
-        raise RuntimeError(f"{dem} is a link, but the study DEM must be extracted from {source}")
-    if dem.exists():
-        return  # extracted by an earlier run
-    archive, _, member = source.partition(".zip/")
-    part = None
-    try:
-        with tempfile.NamedTemporaryFile(dir=raw, suffix=".part", delete=False) as fout:
-            part = Path(fout.name)
-            with zipfile.ZipFile(repo_root / study["data_root"] / f"{archive}.zip") as zf, zf.open(member) as fin:
-                shutil.copyfileobj(fin, fout, length=16 << 20)
-        part.rename(dem)
-    finally:
-        if part is not None:
-            part.unlink(missing_ok=True)  # our own partial copy, if the rename did not happen
+
+def interpolate_dem_to_wind_grid(atlas: cleo.Atlas, source: str) -> None:
+    """Interpolate the study DEM to the wind grid and place it where cleo reads elevation.
+
+    Linear interpolation at the cell centres, as in the 2014 baseline. The DEM is read in strips
+    because the whole 10 m DEM does not fit into memory on smaller machines.
+    """
+    Unifier(chunk_policy=atlas.chunk_policy, fingerprint_method=atlas.fingerprint_method).materialize_wind(atlas)
+    with xr.open_zarr(Path(atlas.path) / "wind.zarr", consolidated=False) as wind:
+        grid = wind["template"].rio.write_crs(atlas.crs)
+    strips = []
+    with rxr.open_rasterio(source, masked=True) as dem:
+        for start in range(0, grid.sizes["y"], DEM_STRIP_ROWS):
+            strip = grid.isel(y=slice(start, start + DEM_STRIP_ROWS))
+            strips.append(_window(dem.squeeze(drop=True), strip).interp(x=strip["x"], y=strip["y"]).astype("float32"))
+    elevation = xr.concat(strips, dim="y").rio.write_crs(atlas.crs).rio.write_nodata(np.nan)
+    target = Path(atlas.path) / "data" / "raw" / "AUT" / "AUT_elevation_w_bathymetry.tif"
+    part = target.with_suffix(".part")
+    elevation.rio.to_raster(part, driver="GTiff")
+    part.replace(target)
 
 
 def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> None:
@@ -254,16 +257,16 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
     if layer == "zoning":
         _burn(atlas, src.vector("zoning"), layer)
     elif layer == "elevation":
-        pass  # Canonical cleo layer, built from the study DEM by prepare_atlas_inputs.
+        pass  # Canonical cleo layer, built from the study DEM by interpolate_dem_to_wind_grid.
     elif layer == "slope":
         _stage(atlas, _slope_degrees(data["elevation"]), layer)
     elif layer == "tree_cover_density":
-        tcd = src.raster("tree_cover_density")
+        tcd = src.raster("tree_cover_density", like=data["elevation"])
         tcd = xr.where(tcd > 200, np.nan, tcd / 100).rio.write_crs(atlas.crs).interp_like(data["elevation"])
         tcd.attrs["units"] = "%"
         _stage(atlas, tcd, layer)
     elif layer in ("broadleaved", "coniferous"):
-        dlt = src.raster("leaf_type")
+        dlt = src.raster("leaf_type", like=data["elevation"])
         dlt = dlt.where(dlt != 255).rio.write_crs(atlas.crs).interp_like(data["elevation"])
         code = 1 if layer == "broadleaved" else 2
         leaf = xr.where(dlt == code, 1.0, 0.0).where(data["valid_mask"])
@@ -342,8 +345,9 @@ def prepare_spatial_data(study_id: str, repo_root: Path) -> Path:
     with timed_step("initialize atlas"):
         prepare_atlas_inputs(atlas_root(repo_root, study), study, repo_root)
         atlas = cleo.Atlas(atlas_root(repo_root, study), "AUT", study["crs"], area=study["region"])
+        src = Sources(study, repo_root, atlas.crs)
+        interpolate_dem_to_wind_grid(atlas, src.path("elevation"))
         atlas.build()
-    src = Sources(study, repo_root, atlas.crs)
 
     layers = ["zoning"] + base_layers(study)
     # Slope needs elevation in the atlas, even if elevation is not a model term.
