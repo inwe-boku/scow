@@ -40,13 +40,8 @@ MAJOR_ROADS = ("A", "S", "B", "L")
 RESIDENTIAL = ("Bauland Wohn- oder Mischnutzung", "Bauland Wohn- oder Mischnutzung nachhaltig")
 OTHER_BUILDING = ("Bauland Betriebsnutzung", "Bauland-Sondergebiet", "Bauland-Kerngebiet Handelseinrichtungen")
 GREENLAND = ("Grünland-Campingplatz", "Grünland-Kleingarten", "Grünland-land- und forstwirtschaftliche Hofstelle")
-AIRPORT_BUFFERS_M = {
-    "Vöslau": 2500,
-    "Wr. Neustadt/West MIL": 5000,
-    "Wr. Neustadt/Ost": 5000,
-    "Wien-Schwechat": 6250,
-    "Tulln MIL": 5000,
-}
+# Buffer distances by ICAO code: Vöslau, Wr. Neustadt/West MIL, Wr. Neustadt/Ost, Wien-Schwechat, Tulln MIL.
+AIRPORT_BUFFERS_M = {"LOAV": 2500, "LOXN": 5000, "LOAN": 5000, "LOWW": 6250, "LOXT": 5000}
 BIRDLIFE_TYPES = {"birdlife_exclusion": "AZ", "birdlife_precaution": "VZ"}
 
 
@@ -160,11 +155,11 @@ def _airports(atlas: cleo.Atlas, src: Sources, study: dict) -> gpd.GeoDataFrame:
     airspace_path = src.path("airspace")
     named = gpd.read_file(airspace_path, driver="LIBKML", layer="Airports").to_crs(atlas.crs)
     airports = clc.sjoin(named, predicate="contains", how="left")
-    # NAME2 holds the display name (Name holds the ICAO code). Every CLC airport needs a buffer distance.
-    unknown = set(airports["NAME2"].fillna("<no airport point>")) - set(AIRPORT_BUFFERS_M)
+    # Every CLC airport polygon needs an airport point (Name = ICAO code) with a buffer distance.
+    unknown = set(airports["Name"].fillna("<no airport point>")) - set(AIRPORT_BUFFERS_M)
     if unknown:
         raise ValueError(f"CLC airports without a buffer distance: {sorted(unknown)}")
-    airports["geometry"] = airports.apply(lambda row: row.geometry.buffer(AIRPORT_BUFFERS_M[row["NAME2"]]), axis=1)
+    airports["geometry"] = airports.apply(lambda row: row.geometry.buffer(AIRPORT_BUFFERS_M[row["Name"]]), axis=1)
     return airports
 
 
@@ -192,28 +187,44 @@ def _municipal_zoning(src: Sources, categories: tuple[str, ...]) -> gpd.GeoDataF
 def prepare_atlas_inputs(atlas_dir: Path, study: dict, repo_root: Path) -> None:
     """Link the shared cleo inputs into the study's atlas and add the study DEM as cleo's elevation.
 
-    Files are linked one by one into real directories, so cleo writes its caches into the atlas and
-    never into the shared folders. A DEM inside an archive is extracted once.
+    Only the expected input files are linked, one by one, into real directories. cleo then writes its
+    caches into the atlas and never into the shared folders. A DEM inside an archive is extracted once.
     """
     raw = atlas_dir / "data" / "raw" / "AUT"
     nuts = atlas_dir / "data" / "nuts"
-    for target, shared in ((raw, study["gwa_raw"]), (nuts, study["nuts"])):
+    inputs = (
+        (raw, sorted((repo_root / study["gwa_raw"]).glob("AUT_*_*.tif"))),
+        (nuts, sorted((repo_root / study["nuts"]).glob("NUTS_RG_03M_2021_4326.*"))),
+    )
+    for target, files in inputs:
+        for directory in (target, *target.parents):
+            if directory.is_symlink():
+                raise RuntimeError(f"Atlas directory must not be a symlink: {directory}")
+            if directory == atlas_dir:
+                break
         target.mkdir(parents=True, exist_ok=True)
-        for file in sorted((repo_root / shared).iterdir()):
-            if file.is_file() and file.name != "AUT_elevation_w_bathymetry.tif" and not (target / file.name).exists():
+        for file in files:
+            if file.name != "AUT_elevation_w_bathymetry.tif" and not (target / file.name).exists():
                 (target / file.name).symlink_to(file)
+
     dem = raw / "AUT_elevation_w_bathymetry.tif"
-    if dem.exists():
-        return
     source = study["sources"]["elevation"]
+    if dem.exists():
+        if dem.is_symlink() and dem.resolve() != (repo_root / study["data_root"] / source).resolve():
+            raise RuntimeError(f"{dem} points to {dem.resolve()}, not to the study DEM")
+        return
     if ".zip" not in source:
-        dem.symlink_to(repo_root / study["data_root"] / source)
+        target = repo_root / study["data_root"] / source
+        if not target.is_file():
+            raise FileNotFoundError(f"Missing study DEM: {target}")
+        dem.symlink_to(target)
         return
     archive, _, member = source.partition(".zip/")
+    part = dem.with_suffix(".part")
     with zipfile.ZipFile(repo_root / study["data_root"] / f"{archive}.zip") as zf, zf.open(member) as fin:
-        with open(dem.with_suffix(".part"), "wb") as fout:
+        with open(part, "xb") as fout:
             shutil.copyfileobj(fin, fout, length=16 << 20)
-    dem.with_suffix(".part").rename(dem)
+    part.rename(dem)
 
 
 def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> None:
