@@ -151,6 +151,7 @@ STUDIES = {
         # Owner decision 2026-12-12: register sites with a permit before 2024 count as stock,
         # because the permit was known at planning time.
         existing_turbines_before=2024,
+        overnight_stays_year=2023,
         sources=dict(
             # Owner decision 2026-12-12: the full 2024 zoning (P20) counts as chosen.
             zoning=B24["obs"] + "wind_zones_2024_epsg31259.zip",
@@ -167,8 +168,6 @@ STUDIES = {
                 f"{UBA_2024}#{layer}_AT_2024"
                 for layer in ("NP", "BP", "ESG_FFH", "ESG_VSR", "NSG", "LSG", "GLT", "NAP", "S", "RAMSAR")
             ),
-            # Core and buffer zones, state 2024-05-14.
-            unesco_world_heritage=B24["env"] + "noe_unesco_world_heritage_epsg31259.zip",
             # State 2026-03. A 2024 state is not available.
             vineyards=B24["env"] + "noe_weinbau_fluren_epsg31259.zip",
             alps_convention=B24["leg"] + "alpine_convention_perimeter.zip",
@@ -185,12 +184,14 @@ STUDIES = {
             # Owner decision 2026-12-12: NÖ procedure register, DAT_BESCH < 2024 (866 sites).
             existing_turbines_register=B24["set"] + "noe_windkraftanlagen_verfahrensdaten_2026-10.zip",
             birdlife=B24["orn"] + "Birdlife_Zonierung_Wind_NOE_2024.zip",
+            # Municipal boundaries from the 2014 study (all 573 codes match) with the figures of the state.
+            overnight_stays=B24["env"] + "noe_gemeinden_gkz.gpkg",
+            overnight_stays_table=B24["env"] + "noe_uebernachtungen_gemeinden_2012-2025.xlsx",
         ),
         # Owner decisions 2026-12-12:
         # - the BirdLife zones AZ and VZ replace important_bird_areas;
-        # - overnight_stays is left out (no 2024 data);
+        # - overnight_stays uses 2023, the last full year before the decision;
         # - the distance to special building land with higher protection is added;
-        # - UNESCO World Heritage is added: the environmental report lists it as an exclusion criterion;
         # - vineyards are added: the methods report names them as a new conflict criterion.
         binary=(
             "airports_buff",
@@ -203,17 +204,16 @@ STUDIES = {
             "preservation",
             "protected_areas",
             "restricted_military_areas",
-            "unesco_world_heritage",
             "vineyards",
             "water_bodies",
         ),
-        continuous=tuple(term for term in CONTINUOUS_2014 if term != "overnight_stays")
-        + ("distance_sensitive_building_land",),
+        continuous=CONTINUOUS_2014 + ("distance_sensitive_building_land",),
         # Further candidates from VARIABLE_INVENTORY.md, not in the first model. The data is in the bundle.
         candidates=dict(
             flood_discharge_areas_hq100=B24["env"] + "noe_hyd_hw100_epsg31259.zip",
             groundwater_and_water_protection=B24["env"] + "noe_schutz_schongebiete_epsg31259.zip",
             nature_monuments=B24["env"] + "noe_nature_monuments_rna_naturdenkmal_epsg31259.zip",
+            unesco_world_heritage=B24["env"] + "noe_unesco_world_heritage_epsg31259.zip",
             wildlife_corridors=B24["env"] + "austria_wildlife_corridors_lrva_2022.zip",
             material_extraction_min212=B24["env"] + "noe_regrop_min212_epsg31259.zip",
             regional_green_zone_wien_umland=B24["env"] + "REGGZ_WUNO_epsg31259.zip",

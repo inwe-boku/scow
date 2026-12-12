@@ -293,7 +293,6 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
     elif layer in (
         "preservation",
         "protected_areas",
-        "unesco_world_heritage",
         "vineyards",
         "buildings_in_greenland",
         "sensitive_building_land",
@@ -304,6 +303,11 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
     elif layer == "overnight_stays":
         # In thousands. Not clipped: clipping reorders the municipalities and changes shared border cells.
         stays = src.vector(layer)
+        if "overnight_stays_table" in study["sources"]:
+            # The first column of a year is the total. Municipalities without a figure ("-") count as zero, as in 2014.
+            table = pd.read_excel(src.path("overnight_stays_table"), header=2).dropna(subset="GKZ").set_index("GKZ")
+            nights = pd.to_numeric(table[study["overnight_stays_year"]], errors="coerce")
+            stays["Naechtigun"] = stays["GKZ"].map(nights)
         stays["overnight_stays"] = stays["Naechtigun"].fillna(0) / 1000
         _burn(atlas, stays, layer, column="overnight_stays")
     elif layer in BIRDLIFE_TYPES:
