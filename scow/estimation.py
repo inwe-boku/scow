@@ -623,6 +623,9 @@ def run_estimation(spec: EstimationSpec, compute: bool = True, report: bool = Tr
         )
     if not surviving_variables:
         raise ValueError("All model variables were removed by the zero-variance guard.")
+    removed_protected = [term for term in removed_zero_variance if term in spec.protected_variables]
+    if removed_protected:
+        raise ValueError(f"Protected model terms have no variation: {', '.join(removed_protected)}")
 
     executed_run_names: list[str] = []
 
@@ -672,6 +675,8 @@ def run_estimation(spec: EstimationSpec, compute: bool = True, report: bool = Tr
                     tuple(exclude),
                     significant_binary,
                 )
+                if all(var in spec.protected_variables for var in vars_int + vars_float):
+                    break
                 executed_run_names.extend(
                     _leave_one_out_run_names(
                         vars_int + vars_float,
@@ -722,6 +727,11 @@ def run_estimation(spec: EstimationSpec, compute: bool = True, report: bool = Tr
             selected_criterion_value = criterion
 
     _write_parsimonious_name(spec, parsimonious_name)
+    if parsimonious_coeffs.loc["min_lcoe", "pval"] > 0.1:
+        print(
+            "WARNING: the min_lcoe coefficient is not significant at 10 % "
+            f"(p = {parsimonious_coeffs.loc['min_lcoe', 'pval']:.3f}); valuations are unstable."
+        )
 
     if report:
         generated_reports.append(

@@ -89,6 +89,8 @@ def subprocess_rscript(
 
     stderr = process.stderr.read()
     return_code= process.returncode
+    if return_code == 0 and stderr.strip():
+        print(stderr.strip())
     if return_code != 0:
         # logging.info(f"Error: {stderr.strip()}")
         raise RuntimeError(f"R script failed with error: {stderr}")
@@ -129,6 +131,9 @@ def postprocess_spatialdc(work_dir, datafile, run_name, output_label=None):
     coefs['tstat'] = coefs['estimate'] / coefs['std']
     coefs['pval'] = t.sf(np.abs(coefs['tstat']), n - 1)
     if 'min_lcoe' in coefs.index:
+        anchor = coefs.loc['min_lcoe', 'estimate']
+        if not np.isfinite(anchor) or anchor == 0:
+            raise ValueError(f"min_lcoe coefficient is {anchor} for run {run_name}; valuations are undefined")
         coefs['valuation'] = coefs['estimate'] / coefs.loc['min_lcoe', 'estimate']
     else:
         raise ValueError(f"min_lcoe coefficient missing for run {run_name}")
