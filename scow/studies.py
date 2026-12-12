@@ -97,10 +97,13 @@ STUDIES = {
         data_root=".local/zoning_data/noe_wind_2024",
         output_key="lower_austria_wind_2024",
         # TEST ONLY: economics as in 2014. Not acceptable for the real study; needs 2024 cost parameters.
+        # Owner decision 2026-12-12: the full 2024 zoning (P20) counts as chosen, including retained 2014 zones.
+        # Prior zoning (P19) is a sensitivity check only, not part of the social-cost sum.
         zoning="01_observed_decision/wind_zones_2024_epsg31259.zip",
         # Confirmed by the owner (2026-12-12).
         turbines=TURBINES_MODERN,
-        # Existing stock known to the authority before the decision year.
+        # Owner decision 2026-12-12: turbines with a permit before the decision year count as stock,
+        # because the permit was known at planning time.
         existing_turbines_before=2024,
         binary={
             "airports_buff": ("derived", "04_environmental_legal_context/CLC_2018_AT_clip.zip", "as 2014; airports from LuftraumAT_2026-01-23 kmz"),
@@ -121,8 +124,8 @@ STUDIES = {
         continuous={
             "distance_buildings_in_greenland": ("distance", "03_distance_settlement_inputs/noe_erhaltenswerte_gebaeude_rru_wi_geb_epsg31259.zip"),
             # Owner decision 2026-12-12: NÖ procedure register, which reflects the authority's knowledge.
-            # It differs from IG Windkraft: 65 register sites have no IGW point within 250 m, mostly with permits from 2020-2023.
-            "distance_existing_turbines": ("distance", "03_distance_settlement_inputs/noe_windkraftanlagen_verfahrensdaten_2026-10.zip", "STATUS == 'Errichtet', DAT_BESCH < existing_turbines_before"),
+            # DAT_BESCH < 2024 selects 866 sites: 813 'Errichtet', 51 'Genehmigt', 2 'Abgebaut' (status as of 2026-10).
+            "distance_existing_turbines": ("distance", "03_distance_settlement_inputs/noe_windkraftanlagen_verfahrensdaten_2026-10.zip", "DAT_BESCH < existing_turbines_before"),
             # GAP: the zoning-hull file is the 2025-08 state, not 2024.
             "distance_greenland_zonings": ("distance", "03_distance_settlement_inputs/noe_widmungshuellen_rru_wi_huelle_epsg31259.zip", GREENLAND),
             "distance_other_building_land": ("distance", "03_distance_settlement_inputs/noe_widmungshuellen_rru_wi_huelle_epsg31259.zip", OTHER_BUILDING),
@@ -131,8 +134,6 @@ STUDIES = {
             "distance_roads": ("distance", "03_distance_settlement_inputs/B_gip_network_ogd.zip", "GIP network"),
             "elevation": ("raster", "02_resource_cost_inputs/ogd-10m-at.zip", "same DEM as 2014"),
             "min_lcoe": ("derived", None, "cleo: GWA wind resource, turbines, economics"),
-            # GAP: no overnight-stay data for 2024 (restricted, Statistik Austria).
-            "overnight_stays": ("value", None, "column Naechtigun; restricted: Statistik Austria"),
             "slope": ("derived", "02_resource_cost_inputs/ogd-10m-at.zip", "degrees from elevation"),
             "tree_cover_density": ("raster", "06_legacy_review/2_FOR_HRL_forest_2015.zip", "TCD 2015"),
         },
@@ -141,6 +142,7 @@ STUDIES = {
             "tree_cover_density:coniferous",
         ),
         protected=("min_lcoe",),
+        # Owner decision 2026-12-12: overnight_stays is left out of the first 2024 model (no 2024 data).
         # Further candidates from VARIABLE_INVENTORY.md. They are not in the first model;
         # add them selectively. The data is in the bundle.
         candidates={
