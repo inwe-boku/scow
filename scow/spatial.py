@@ -354,8 +354,6 @@ def set_turbine_costs(store: Path, costs: dict[str, float]) -> None:
     for turbine in turbines:
         if turbine["id"] in costs:
             turbine["overnight_cost_eur_per_kw"] = costs[turbine["id"]]
-        else:
-            turbine.pop("overnight_cost_eur_per_kw", None)
     attrs["cleo_turbines_json"] = json.dumps(turbines, separators=(",", ":"), ensure_ascii=False)
 
 
@@ -395,7 +393,8 @@ def prepare_spatial_data(study_id: str, repo_root: Path) -> Path:
         src = Sources(study, repo_root, atlas.crs)
         interpolate_dem_to_wind_grid(atlas, src.path("elevation"))
         atlas.build()
-        set_turbine_costs(atlas._active_wind_store_path(), study.get("turbine_cost_eur_per_kw", {}))
+        if "turbine_cost_eur_per_kw" in study:
+            set_turbine_costs(atlas._active_wind_store_path(), study["turbine_cost_eur_per_kw"])
 
     layers = ["zoning"] + base_layers(study)
     for layer in layers:
