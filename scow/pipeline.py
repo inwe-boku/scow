@@ -49,11 +49,7 @@ def _implemented_pipeline(study: StudyDefinition) -> StudyPipeline:
                 name="spatial_data",
                 purpose="Build the analysis atlas and export the design matrix.",
                 status="implemented",
-                outputs=(
-                    "data/processed/dc_data_2014.csv",
-                    "data/processed/LandscapeAtlas_AUT_pro.nc",
-                    "data/processed/WindAtlas_AUT_pro.nc",
-                ),
+                outputs=("data/processed/dc_data_2014.csv",),
             ),
             PipelineStage(
                 number=2,

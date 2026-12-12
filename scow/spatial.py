@@ -7,8 +7,10 @@ explicit function per term family. Each study has its own atlas under
 
 from __future__ import annotations
 
+import shutil
 import time
 import warnings
+import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -158,11 +160,11 @@ def _airports(atlas: cleo.Atlas, src: Sources, study: dict) -> gpd.GeoDataFrame:
     airspace_path = src.path("airspace")
     named = gpd.read_file(airspace_path, driver="LIBKML", layer="Airports").to_crs(atlas.crs)
     airports = clc.sjoin(named, predicate="contains", how="left")
-    unknown = set(airports["Name"].dropna()) - set(AIRPORT_BUFFERS_M)
+    # NAME2 holds the display name (Name holds the ICAO code). Every CLC airport needs a buffer distance.
+    unknown = set(airports["NAME2"].fillna("<no airport point>")) - set(AIRPORT_BUFFERS_M)
     if unknown:
-        raise ValueError(f"Airports without a buffer distance: {sorted(unknown)}")
-    airports = airports.dropna(subset=["Name"])
-    airports["geometry"] = airports.apply(lambda row: row.geometry.buffer(AIRPORT_BUFFERS_M[row["Name"]]), axis=1)
+        raise ValueError(f"CLC airports without a buffer distance: {sorted(unknown)}")
+    airports["geometry"] = airports.apply(lambda row: row.geometry.buffer(AIRPORT_BUFFERS_M[row["NAME2"]]), axis=1)
     return airports
 
 
@@ -187,16 +189,40 @@ def _municipal_zoning(src: Sources, categories: tuple[str, ...]) -> gpd.GeoDataF
     return zoning.loc[zoning["WIDMUNG"].str.contains("|".join(categories), na=False)]
 
 
+def prepare_atlas_inputs(atlas_dir: Path, study: dict, repo_root: Path) -> None:
+    """Link the shared cleo inputs into the study's atlas and add the study DEM as cleo's elevation.
+
+    Files are linked one by one into real directories, so cleo writes its caches into the atlas and
+    never into the shared folders. A DEM inside an archive is extracted once.
+    """
+    raw = atlas_dir / "data" / "raw" / "AUT"
+    nuts = atlas_dir / "data" / "nuts"
+    for target, shared in ((raw, study["gwa_raw"]), (nuts, study["nuts"])):
+        target.mkdir(parents=True, exist_ok=True)
+        for file in sorted((repo_root / shared).iterdir()):
+            if file.is_file() and file.name != "AUT_elevation_w_bathymetry.tif" and not (target / file.name).exists():
+                (target / file.name).symlink_to(file)
+    dem = raw / "AUT_elevation_w_bathymetry.tif"
+    if dem.exists():
+        return
+    source = study["sources"]["elevation"]
+    if ".zip" not in source:
+        dem.symlink_to(repo_root / study["data_root"] / source)
+        return
+    archive, _, member = source.partition(".zip/")
+    with zipfile.ZipFile(repo_root / study["data_root"] / f"{archive}.zip") as zf, zf.open(member) as fin:
+        with open(dem.with_suffix(".part"), "wb") as fout:
+            shutil.copyfileobj(fin, fout, length=16 << 20)
+    dem.with_suffix(".part").rename(dem)
+
+
 def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> None:
     """Build one base layer. There is one explicit branch per term family."""
     data = atlas.landscape.data
     if layer == "zoning":
         _burn(atlas, src.vector("zoning"), layer)
     elif layer == "elevation":
-        if ".zip" in study["sources"]["elevation"]:
-            _stage(atlas, src.raster("elevation"), layer)
-        else:
-            atlas.landscape.add(layer, src.path("elevation"), if_exists="replace").materialize()
+        pass  # Canonical cleo layer, built from the study DEM by prepare_atlas_inputs.
     elif layer == "slope":
         _stage(atlas, _slope_degrees(data["elevation"]), layer)
     elif layer == "tree_cover_density":
@@ -272,15 +298,19 @@ def design_matrix(atlas: cleo.Atlas, study: dict) -> pd.DataFrame:
     missing = [column for column in columns if column not in frame.columns]
     if missing:
         raise KeyError(f"Design-matrix columns missing from the atlas: {missing}")
-    return frame[columns].dropna(how="any", axis=0)
+    matrix = frame[columns].dropna(how="any", axis=0)
+    if matrix.empty or matrix["zoning"].sum() == 0:
+        raise ValueError("Design matrix has no rows or no zoned cells after dropping missing values")
+    return matrix
 
 
 def prepare_spatial_data(study_id: str, repo_root: Path) -> Path:
     """Build the study's atlas and write ``data/processed/dc_data_<output_key>.csv``."""
     study = STUDIES[study_id]
     with timed_step("initialize atlas"):
-        atlas = cleo.Atlas(atlas_root(repo_root, study), "AUT", study["crs"])
-        atlas.select(area=study["region"], inplace=True)
+        prepare_atlas_inputs(atlas_root(repo_root, study), study, repo_root)
+        atlas = cleo.Atlas(atlas_root(repo_root, study), "AUT", study["crs"], area=study["region"])
+        atlas.build()
     src = Sources(study, repo_root, atlas.crs)
 
     layers = ["zoning"] + base_layers(study)

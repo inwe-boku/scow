@@ -1,4 +1,5 @@
 # %% imports
+from collections import deque
 import logging
 import subprocess
 from pathlib import Path
@@ -76,12 +77,12 @@ def subprocess_rscript(
     # stderr is merged into stdout so that neither pipe can fill up and block R.
     process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     print("Starting R script ...")
-    output = []
+    output = deque(maxlen=50)
     for line in process.stdout:
         print(line.rstrip())
         output.append(line)
     if process.wait() != 0:
-        raise RuntimeError("R script failed:\n" + "".join(output[-50:]))
+        raise RuntimeError("R script failed:\n" + "".join(output))
     print("R script finished successfully")
 
     if output_label is not None:

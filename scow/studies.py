@@ -43,6 +43,10 @@ WIND = dict(
     seed=42,
     selection_criterion="BIC",
     protected=("min_lcoe",),
+    # Shared cleo inputs, relative to the repository: Global Wind Atlas rasters and NUTS boundaries.
+    # Stage 1 links them into each study's atlas.
+    gwa_raw="data/site/raw/AUT",
+    nuts="data/site/nuts",
 )
 
 BINARY_2014 = (
