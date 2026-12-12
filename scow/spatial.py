@@ -7,6 +7,7 @@ explicit function per term family. Each study has its own atlas under
 
 from __future__ import annotations
 
+import os
 import shutil
 import tempfile
 import time
@@ -185,6 +186,12 @@ def _municipal_zoning(src: Sources, categories: tuple[str, ...]) -> gpd.GeoDataF
     return zoning.loc[zoning["WIDMUNG"].str.contains("|".join(categories), na=False)]
 
 
+# GWA rasters kept locally; cleo downloads the 10 m rasters on the first build.
+GWA_FILES = tuple(
+    f"AUT_{layer}_{height}.tif"
+    for layer in ("air-density", "combined-Weibull-A", "combined-Weibull-k")
+    for height in (50, 100, 150, 200)
+)
 NUTS_FILES = tuple(f"NUTS_RG_03M_2021_4326.{ext}" for ext in ("shp", "shx", "dbf", "prj", "cpg"))
 
 
@@ -195,9 +202,9 @@ def prepare_atlas_inputs(atlas_dir: Path, study: dict, repo_root: Path) -> None:
     caches into the atlas and never into the shared folders. A DEM inside an archive is extracted once.
     """
     raw = atlas_dir / "data" / "raw" / "AUT"
-    gwa = sorted(p for p in (repo_root / study["gwa_raw"]).glob("AUT_*_*.tif") if "elevation" not in p.name)
+    gwa = [repo_root / study["gwa_raw"] / name for name in GWA_FILES]
     nuts = [repo_root / study["nuts"] / name for name in NUTS_FILES]
-    missing = [str(p) for p in nuts if not p.is_file()] + ([] if gwa else [f"GWA rasters in {study['gwa_raw']}"])
+    missing = [str(p) for p in gwa + nuts if not p.is_file()]
     if missing:
         raise FileNotFoundError(f"Missing shared cleo inputs: {missing}")
 
@@ -225,18 +232,20 @@ def prepare_atlas_inputs(atlas_dir: Path, study: dict, repo_root: Path) -> None:
         if not dem.is_symlink() or dem.resolve() != target.resolve():
             raise RuntimeError(f"{dem} is not a link to the study DEM {target}")
         return
+    if dem.is_symlink():
+        raise RuntimeError(f"{dem} is a link, but the study DEM must be extracted from {source}")
     if dem.exists():
         return  # extracted by an earlier run
     archive, _, member = source.partition(".zip/")
-    with tempfile.NamedTemporaryFile(dir=raw, suffix=".part", delete=False) as fout:
-        part = Path(fout.name)
-        try:
-            with zipfile.ZipFile(repo_root / study["data_root"] / f"{archive}.zip") as zf, zf.open(member) as fin:
+    fd, name = tempfile.mkstemp(dir=raw, suffix=".part")
+    part = Path(name)
+    try:
+        with zipfile.ZipFile(repo_root / study["data_root"] / f"{archive}.zip") as zf, zf.open(member) as fin:
+            with os.fdopen(fd, "wb") as fout:
                 shutil.copyfileobj(fin, fout, length=16 << 20)
-        except BaseException:
-            part.unlink()  # our own partial copy
-            raise
-    part.rename(dem)
+        part.rename(dem)
+    finally:
+        part.unlink(missing_ok=True)  # our own partial copy, if the rename did not happen
 
 
 def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> None:
