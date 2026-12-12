@@ -8,6 +8,7 @@ explicit function per term family. Each study has its own atlas under
 from __future__ import annotations
 
 import shutil
+import tempfile
 import time
 import warnings
 import zipfile
@@ -184,6 +185,9 @@ def _municipal_zoning(src: Sources, categories: tuple[str, ...]) -> gpd.GeoDataF
     return zoning.loc[zoning["WIDMUNG"].str.contains("|".join(categories), na=False)]
 
 
+NUTS_FILES = tuple(f"NUTS_RG_03M_2021_4326.{ext}" for ext in ("shp", "shx", "dbf", "prj", "cpg"))
+
+
 def prepare_atlas_inputs(atlas_dir: Path, study: dict, repo_root: Path) -> None:
     """Link the shared cleo inputs into the study's atlas and add the study DEM as cleo's elevation.
 
@@ -191,39 +195,47 @@ def prepare_atlas_inputs(atlas_dir: Path, study: dict, repo_root: Path) -> None:
     caches into the atlas and never into the shared folders. A DEM inside an archive is extracted once.
     """
     raw = atlas_dir / "data" / "raw" / "AUT"
-    nuts = atlas_dir / "data" / "nuts"
-    inputs = (
-        (raw, sorted((repo_root / study["gwa_raw"]).glob("AUT_*_*.tif"))),
-        (nuts, sorted((repo_root / study["nuts"]).glob("NUTS_RG_03M_2021_4326.*"))),
-    )
-    for target, files in inputs:
+    gwa = sorted(p for p in (repo_root / study["gwa_raw"]).glob("AUT_*_*.tif") if "elevation" not in p.name)
+    nuts = [repo_root / study["nuts"] / name for name in NUTS_FILES]
+    missing = [str(p) for p in nuts if not p.is_file()] + ([] if gwa else [f"GWA rasters in {study['gwa_raw']}"])
+    if missing:
+        raise FileNotFoundError(f"Missing shared cleo inputs: {missing}")
+
+    writable = (raw, atlas_dir / "data" / "nuts", atlas_dir / "data" / "raw" / "clc", raw / "clc")
+    for target in writable:
         for directory in (target, *target.parents):
             if directory.is_symlink():
                 raise RuntimeError(f"Atlas directory must not be a symlink: {directory}")
             if directory == atlas_dir:
                 break
+    for target, files in ((raw, gwa), (atlas_dir / "data" / "nuts", nuts)):
         target.mkdir(parents=True, exist_ok=True)
         for file in files:
-            if file.name != "AUT_elevation_w_bathymetry.tif" and not (target / file.name).exists():
+            if not (target / file.name).exists():
                 (target / file.name).symlink_to(file)
 
     dem = raw / "AUT_elevation_w_bathymetry.tif"
     source = study["sources"]["elevation"]
-    if dem.exists():
-        if dem.is_symlink() and dem.resolve() != (repo_root / study["data_root"] / source).resolve():
-            raise RuntimeError(f"{dem} points to {dem.resolve()}, not to the study DEM")
-        return
     if ".zip" not in source:
         target = repo_root / study["data_root"] / source
         if not target.is_file():
             raise FileNotFoundError(f"Missing study DEM: {target}")
-        dem.symlink_to(target)
+        if not dem.exists():
+            dem.symlink_to(target)
+        if not dem.is_symlink() or dem.resolve() != target.resolve():
+            raise RuntimeError(f"{dem} is not a link to the study DEM {target}")
         return
+    if dem.exists():
+        return  # extracted by an earlier run
     archive, _, member = source.partition(".zip/")
-    part = dem.with_suffix(".part")
-    with zipfile.ZipFile(repo_root / study["data_root"] / f"{archive}.zip") as zf, zf.open(member) as fin:
-        with open(part, "xb") as fout:
-            shutil.copyfileobj(fin, fout, length=16 << 20)
+    with tempfile.NamedTemporaryFile(dir=raw, suffix=".part", delete=False) as fout:
+        part = Path(fout.name)
+        try:
+            with zipfile.ZipFile(repo_root / study["data_root"] / f"{archive}.zip") as zf, zf.open(member) as fin:
+                shutil.copyfileobj(fin, fout, length=16 << 20)
+        except BaseException:
+            part.unlink()  # our own partial copy
+            raise
     part.rename(dem)
 
 
