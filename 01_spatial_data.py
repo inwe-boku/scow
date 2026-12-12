@@ -5,7 +5,7 @@ from scow.spatial import prepare_spatial_data
 
 def main() -> None:
     """Run the project-local stage-1 spatial data build and export workflow."""
-    prepare_spatial_data(study, repo)
+    prepare_spatial_data(study.study_id, repo)
 
 
 if __name__ == "__main__":

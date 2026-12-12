@@ -33,14 +33,6 @@ def design_matrix_path(scenario: str) -> Path:
     return processed_dir() / f"dc_data_{scenario}.csv"
 
 
-def wind_atlas_path() -> Path:
-    return processed_dir() / "WindAtlas_AUT_pro.nc"
-
-
-def landscape_atlas_path() -> Path:
-    return processed_dir() / "LandscapeAtlas_AUT_pro.nc"
-
-
 def coefs_path(scenario: str, run_name: str, output_label: str | None = None) -> Path:
     label_segment = _label_segment(output_label)
     if label_segment:

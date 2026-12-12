@@ -1,108 +1,34 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from social_cost_inference.optimization import OptimizationRequest
 from social_cost_inference.reporting import ReportingRequest
 from social_cost_inference.studies import SpatialDecisionStudy
-from scow.study_registry import get_study
+from scow.studies import STUDIES, TURBINES_2014, WIND
 
 AREA_NAME = "Niederösterreich"
 
 SUPPORTED_SCENARIOS = {"2014", "modern"}
-SUPPORTED_EXPLICIT_STUDIES = {"lower_austria_wind_2014", "lower_austria_wind_2024"}
+SUPPORTED_EXPLICIT_STUDIES = set(STUDIES)
 
-BASELINE_BINARY_VARIABLES = (
-    "airports_buff",
-    "alps_convention",
-    "broadleaved",
-    "coniferous",
-    "important_bird_areas",
-    "protected_areas:important_bird_areas",
-    "pastures",
-    "preservation",
-    "protected_areas",
-    "restricted_military_areas",
-    "water_bodies",
-)
-
-BASELINE_FLOAT_VARIABLES = (
-    "distance_buildings_in_greenland",
-    "distance_existing_turbines",
-    "distance_greenland_zonings",
-    "distance_other_building_land",
-    "distance_power_lines",
-    "distance_residential_buildings",
-    "distance_roads",
-    "elevation",
-    "min_lcoe",
-    "overnight_stays",
-    "slope",
-    "tree_cover_density",
-    "tree_cover_density:broadleaved",
-    "tree_cover_density:coniferous",
-)
-
+# 2014 constants, kept for the stage-2 presets. The study definitions live in scow/studies.py.
+BASELINE_BINARY_VARIABLES = STUDIES["lower_austria_wind_2014"]["binary"]
+BASELINE_FLOAT_VARIABLES = STUDIES["lower_austria_wind_2014"]["continuous"]
 BASELINE_RESTRICTED_DATA_VARIABLES = (
     "important_bird_areas",
     "overnight_stays",
     "protected_areas:important_bird_areas",
 )
-
-BASELINE_PROTECTED_VARIABLES = ("min_lcoe",)
-
-TURBINES_2014 = (
-    "Enercon.E40.500",
-    "Enercon.E82.3000",
-    "Enercon.E101.3050",
-    "Enercon.E115.3000",
-    "Vestas.V100.1800",
-    "Vestas.V100.2000",
-    "Vestas.V112.3075",
-)
-TURBINES_MODERN = (
-    "Enercon.E138.3500",
-    "Enercon.E160.5560",
-    "Vestas.V150.4200",
-)
-
-LOSS_FACTOR = 0.71197
-ECONOMICS = {
-    "discount_rate": 0.05,
-    "lifetime_a": 25,
-    "om_fixed_eur_per_kw_a": 20.0,
-    "om_variable_eur_per_kwh": 0.008,
-    "bos_cost_share": 0.3,
-    "grid_connect_cost_eur_per_kw": 0.0,
-}
+BASELINE_PROTECTED_VARIABLES = WIND["protected"]
+LOSS_FACTOR = WIND["loss_factor"]
+ECONOMICS = WIND["economics"]
 
 OBJECTIVE_COST_THRESHOLDS_EUR_PER_MWH = {
     "loco": 100,
     "lcoe": 75,
     "soco": 125,
 }
-
-
-@dataclass(frozen=True)
-class Stage1DesignMatrixSpec:
-    """Describe one stage-1 design-matrix export target."""
-
-    name: str
-    turbines: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class Stage1Payload:
-    """Study-specific stage-1 vector sources and export targets."""
-
-    zoning_source: Path
-    municipal_zoning_source: Path
-    buildings_in_greenland_source: Path
-    existing_turbines_built_before_year: int
-    design_matrix_specs: tuple[Stage1DesignMatrixSpec, ...]
-    important_bird_areas_source: Path | None = None
-    overnight_stays_source: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -131,10 +57,7 @@ class ScowStudy(SpatialDecisionStudy):
         if self.study_id is not None:
             if self.study_id not in SUPPORTED_EXPLICIT_STUDIES:
                 raise ValueError(f"Unsupported explicit study id for ScowStudy: {self.study_id}")
-            expected_scenario = {
-                "lower_austria_wind_2014": "2014",
-                "lower_austria_wind_2024": "modern",
-            }[self.study_id]
+            expected_scenario = _runtime_scenario(self.study_id)
             if self.scenario != expected_scenario:
                 raise ValueError(
                     f"Explicit study {self.study_id} requires scenario {expected_scenario!r}, "
@@ -143,21 +66,18 @@ class ScowStudy(SpatialDecisionStudy):
 
     @classmethod
     def from_study_id(cls, study_id: str, **overrides) -> "ScowStudy":
-        """Build a wind-study runtime configuration from one explicit study id."""
+        """Build a runtime configuration from one study in scow/studies.py."""
+        if study_id not in STUDIES:
+            raise NotImplementedError(f"Unknown study {study_id!r}")
+        return cls(scenario=_runtime_scenario(study_id), study_id=study_id, **overrides)
 
-        if study_id == "lower_austria_wind_2014":
-            return cls(scenario="2014", study_id=study_id, **overrides)
-        if study_id == "lower_austria_wind_2024":
-            return cls(scenario="modern", study_id=study_id, **overrides)
-        raise NotImplementedError(
-            f"ScowStudy currently supports explicit wind studies only, got {study_id!r}"
-        )
+    @property
+    def definition(self) -> dict:
+        return STUDIES[self.study_id] if self.study_id else STUDIES[_LEGACY_STUDY[self.scenario]]
 
     @property
     def turbines(self) -> tuple[str, ...]:
-        if self.scenario == "2014":
-            return TURBINES_2014
-        return TURBINES_MODERN
+        return self.definition["turbines"]
 
     @property
     def resolved_study_id(self) -> str | None:
@@ -168,12 +88,7 @@ class ScowStudy(SpatialDecisionStudy):
     @property
     def artifact_key(self) -> str:
         """Return the shared artifact namespace for this study."""
-
-        if self.study_id is None:
-            return self.scenario
-        if self.study_id == "lower_austria_wind_2014":
-            return "2014"
-        return self.study_id
+        return self.definition["output_key"]
 
     @property
     def social_cost_key(self) -> str:
@@ -189,11 +104,11 @@ class ScowStudy(SpatialDecisionStudy):
 
     @property
     def loss_factor(self) -> float:
-        return LOSS_FACTOR
+        return self.definition["loss_factor"]
 
     @property
     def economics(self) -> dict[str, float]:
-        return dict(ECONOMICS)
+        return dict(self.definition["economics"])
 
     @property
     def objective_family(self) -> tuple[str, ...]:
@@ -201,43 +116,6 @@ class ScowStudy(SpatialDecisionStudy):
 
     def objective_threshold(self, objective: str) -> float:
         return self.objective_thresholds_eur_per_mwh[objective]
-
-    def stage1_payload(self, repo_root: Path) -> Stage1Payload:
-        """Return the stage-1 vector payload and export plan for this study."""
-
-        site_root = repo_root / "data" / "site"
-        if self.study_id == "lower_austria_wind_2024":
-            study = get_study(self.study_id)
-            assert study.source_documents_root is not None
-            assert study.source_data_root is not None
-            return Stage1Payload(
-                zoning_source=study.source_documents_root / "official_wind_zones_2024_epsg4326.zip",
-                municipal_zoning_source=study.source_data_root
-                / "03_distance_settlement_inputs"
-                / "noe_widmungshuellen_rru_wi_huelle_epsg31259.zip",
-                buildings_in_greenland_source=study.source_data_root
-                / "03_distance_settlement_inputs"
-                / "noe_erhaltenswerte_gebaeude_rru_wi_geb_epsg31259.zip",
-                important_bird_areas_source=None,
-                overnight_stays_source=None,
-                existing_turbines_built_before_year=study.decision_year + 1,
-                design_matrix_specs=(
-                    Stage1DesignMatrixSpec("lower_austria_wind_2024", self.turbines),
-                ),
-            )
-
-        return Stage1Payload(
-            zoning_source=site_root / "zones" / "Zonierung_noe.shp",
-            municipal_zoning_source=site_root / "landuse" / "Widmungen_noe.shp",
-            buildings_in_greenland_source=site_root / "landuse" / "Erhaltenswerte_gebaeude.shp",
-            important_bird_areas_source=site_root / "iba" / "Europe_KBA.shp",
-            overnight_stays_source=site_root / "tourism" / "Naechtigungen.shp",
-            existing_turbines_built_before_year=2015,
-            design_matrix_specs=(
-                Stage1DesignMatrixSpec("2014", TURBINES_2014),
-                Stage1DesignMatrixSpec("modern", TURBINES_MODERN),
-            ),
-        )
 
     def estimation_spec(self):
         from scow.estimation import EstimationSpec
@@ -249,10 +127,14 @@ class ScowStudy(SpatialDecisionStudy):
             num_runs=self.num_runs,
             selection_criterion=self.selection_criterion,
             seed=self.seed,
-            binary_variables=BASELINE_BINARY_VARIABLES,
-            float_variables=BASELINE_FLOAT_VARIABLES,
-            protected_variables=BASELINE_PROTECTED_VARIABLES,
-            restricted_data_variables=BASELINE_RESTRICTED_DATA_VARIABLES,
+            binary_variables=self.definition["binary"],
+            float_variables=self.definition["continuous"],
+            protected_variables=self.definition["protected"],
+            restricted_data_variables=tuple(
+                term
+                for term in BASELINE_RESTRICTED_DATA_VARIABLES
+                if term in self.definition["binary"] + self.definition["continuous"]
+            ),
             artifact_key=self.artifact_key,
             tag=None,
         )
@@ -281,3 +163,11 @@ class ScowStudy(SpatialDecisionStudy):
             area_name=self.area_name,
             generation_target=self.generation_target,
         )
+
+
+_LEGACY_STUDY = {"2014": "lower_austria_wind_2014", "modern": "lower_austria_wind_2014_modern"}
+
+
+def _runtime_scenario(study_id: str) -> str:
+    """Legacy runtime label: "2014" for the 2014 turbine set, "modern" otherwise."""
+    return "2014" if STUDIES[study_id]["turbines"] == TURBINES_2014 else "modern"

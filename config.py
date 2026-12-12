@@ -1,4 +1,5 @@
 # %% imports
+import os
 from pathlib import Path
 import shutil
 
@@ -6,8 +7,9 @@ from scow.study import ScowStudy
 
 # %% config
 repo = Path(__file__).resolve().parent
-atlas_path = repo / "data" / "atlas"
-study = ScowStudy.from_study_id("lower_austria_wind_2014", num_runs=2500)
+# Select the study with SCOW_STUDY (an id from scow/studies.py); default is the 2014 study.
+study = ScowStudy.from_study_id(os.environ.get("SCOW_STUDY", "lower_austria_wind_2014"), num_runs=2500)
+atlas_path = repo / "data" / "atlas" / study.artifact_key
 data_ver = study.scenario  # legacy runtime scenario label used by the current executable workflow
 
 num_runs = str(study.num_runs)
