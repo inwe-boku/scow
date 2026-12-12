@@ -31,6 +31,8 @@ WIND = dict(
     region="Niederösterreich",
     crs="EPSG:31287",
     loss_factor=0.71197,
+    # Owner decision 2026-12-12: correct the yield for air density, which falls with elevation.
+    air_density=True,
     economics=dict(
         discount_rate=0.05,
         lifetime_a=25,

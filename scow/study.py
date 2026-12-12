@@ -21,8 +21,6 @@ BASELINE_RESTRICTED_DATA_VARIABLES = (
     "protected_areas:important_bird_areas",
 )
 BASELINE_PROTECTED_VARIABLES = WIND["protected"]
-LOSS_FACTOR = WIND["loss_factor"]
-ECONOMICS = WIND["economics"]
 
 OBJECTIVE_COST_THRESHOLDS_EUR_PER_MWH = {
     "loco": 100,
@@ -101,14 +99,6 @@ class ScowStudy(SpatialDecisionStudy):
         """Compatibility alias for the shared artifact namespace."""
 
         return self.artifact_key
-
-    @property
-    def loss_factor(self) -> float:
-        return self.definition["loss_factor"]
-
-    @property
-    def economics(self) -> dict[str, float]:
-        return dict(self.definition["economics"])
 
     @property
     def objective_family(self) -> tuple[str, ...]:

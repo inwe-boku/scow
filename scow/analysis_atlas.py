@@ -29,30 +29,13 @@ def load_analysis_atlas(
     atlas.select(area=study.area_name, inplace=True)
     atlas.wind.select(turbines=study.turbines)
 
-    if "capacity_factors" not in atlas.wind.data.data_vars:
-        atlas.wind.compute("capacity_factors", loss_factor=study.loss_factor).materialize(
-            overwrite=True,
-            allow_method_change=True,
-        )
-    if "lcoe" not in atlas.wind.data.data_vars:
-        atlas.wind.compute(
-            "lcoe",
-            cf={"loss_factor": study.loss_factor},
-            economics=study.economics,
-        ).materialize(overwrite=True)
+    required = ["capacity_factors", "lcoe"]
+    required += ["optimal_power"] if require_optimal_power else []
+    required += ["optimal_energy"] if require_optimal_energy else []
+    missing = [name for name in required if name not in atlas.wind.data.data_vars]
+    if missing:
+        raise RuntimeError(f"Wind metrics missing from {wind_store}: {missing}. Run stage 1 first.")
     if "min_lcoe" not in atlas.wind.data.data_vars:
         atlas.wind.data["min_lcoe"] = atlas.wind.data["lcoe"].min(dim="turbine").rename("min_lcoe")
-    if require_optimal_power and "optimal_power" not in atlas.wind.data.data_vars:
-        atlas.wind.compute(
-            "optimal_power",
-            cf={"loss_factor": study.loss_factor},
-            economics=study.economics,
-        ).materialize(overwrite=True)
-    if require_optimal_energy and "optimal_energy" not in atlas.wind.data.data_vars:
-        atlas.wind.compute(
-            "optimal_energy",
-            cf={"loss_factor": study.loss_factor},
-            economics=study.economics,
-        ).materialize(overwrite=True)
 
     return atlas

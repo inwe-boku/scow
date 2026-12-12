@@ -23,7 +23,7 @@ from cleo.unification import Unifier
 
 from scow.studies import STUDIES
 
-# Rasterisation counts every cell a feature touches, as in the 2014 study (except the Alpine Convention).
+# Rasterisation counts every cell a feature touches, as in the 2014 study (except the Alpine Convention and pastures).
 TOUCH = True
 DEM_STRIP_ROWS = 50
 
@@ -231,8 +231,7 @@ def prepare_atlas_inputs(atlas_dir: Path, study: dict, repo_root: Path) -> None:
     if missing:
         raise FileNotFoundError(f"Missing shared cleo inputs: {missing}")
 
-    writable = (raw, atlas_dir / "data" / "nuts", atlas_dir / "data" / "raw" / "clc", raw / "clc")
-    for target in writable:
+    for target in (raw, atlas_dir / "data" / "nuts"):
         for directory in (target, *target.parents):
             if directory.is_symlink():
                 raise RuntimeError(f"Atlas directory must not be a symlink: {directory}")
@@ -281,7 +280,8 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
         leaf.attrs["units"] = "1"
         _stage(atlas, leaf, layer)
     elif layer == "pastures":
-        atlas.landscape.add_clc_category(231, name=layer, if_exists="replace").materialize()
+        clc = src.vector("clc")
+        _burn(atlas, clc.loc[clc["CODE_18"].astype(int) == 231], layer, touch=False)  # as in the 2014 study
     elif layer == "water_bodies":
         running = src.vector("running_waters")
         standing = src.vector("standing_waters")
@@ -326,7 +326,7 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
 
 def compute_min_lcoe(atlas: cleo.Atlas, study: dict) -> xr.DataArray:
     """Quasi-LCOE per cell: the cheapest of the study's turbines."""
-    cf = {"loss_factor": study["loss_factor"]}
+    cf = {"loss_factor": study["loss_factor"], "air_density": study["air_density"]}
     atlas.wind.select(turbines=list(study["turbines"]))
     try:
         atlas.wind.compute("capacity_factors", **cf).materialize(overwrite=True, allow_method_change=True)
