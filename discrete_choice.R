@@ -49,6 +49,8 @@ compute_interaction <- function(term_name, data) {
 }
 
 do_estimate <- function(j){
+    # Seed per run, so results do not depend on the number of workers.
+    set.seed(seed + j)
     X <- zone_out %>%
       slice_sample(n = n_choices, replace = FALSE) %>%
       mutate(choiceid = row_number()) %>%
@@ -193,10 +195,9 @@ main <- function() {
     rscript = rscript_path
   )
   on.exit(stopCluster(cl), add = TRUE)
-  parallel::clusterSetRNGStream(cl, seed)
   clusterEvalQ(cl, suppressPackageStartupMessages(library("logitr", quietly = TRUE)))
   clusterEvalQ(cl, suppressPackageStartupMessages(library("dplyr", quietly = TRUE, warn.conflicts = FALSE)))
-  clusterExport(cl, c("zone_out", "zone_in", "base_mod", "n_choices"), envir = environment())
+  clusterExport(cl, c("zone_out", "zone_in", "base_mod", "n_choices", "seed"), envir = environment())
 
   model_results <- parLapply(cl, NMB_RUNS, fun = do_estimate)
   failures <- Filter(function(result) !isTRUE(result$ok), model_results)
