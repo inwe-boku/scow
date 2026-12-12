@@ -51,6 +51,15 @@ compute_interaction <- function(term_name, data) {
   return(data)  # Explicitly return the data frame
 }
 
+# Drop the copies of the input data from a fitted model. They make up over 99 % of its size.
+# Coefficients, Hessian, gradient, log-likelihood and convergence status stay. The sample, and with it
+# probabilities and residuals, can be rebuilt from the design matrix and the seed of the run (seed + run).
+slim_model <- function(model) {
+  model[c("data", "probabilities", "residuals", "fitted.values")] <- NULL
+  environment(model$formula) <- globalenv()
+  model
+}
+
 do_estimate <- function(j){
     # Seed per run, so results do not depend on the number of workers.
     set.seed(seed + j)
@@ -61,7 +70,7 @@ do_estimate <- function(j){
     tryCatch(
       list(
         ok = TRUE,
-        model = logitr(
+        model = slim_model(logitr(
           data = X,
           outcome = "zoning",
           obsID = "choiceid",
@@ -75,7 +84,7 @@ do_estimate <- function(j){
             maxeval = 200,
             algorithm = "NLOPT_LD_LBFGS"
           )
-        )
+        ))
       ),
       error = function(e) list(ok = FALSE, error = conditionMessage(e))
     )
@@ -200,9 +209,10 @@ main <- function() {
   on.exit(stopCluster(cl), add = TRUE)
   clusterEvalQ(cl, suppressPackageStartupMessages(library("logitr", quietly = TRUE)))
   clusterEvalQ(cl, suppressPackageStartupMessages(library("dplyr", quietly = TRUE, warn.conflicts = FALSE)))
-  clusterExport(cl, c("zone_out", "zone_in", "base_mod", "n_choices", "seed"), envir = environment())
+  clusterExport(cl, c("zone_out", "zone_in", "base_mod", "n_choices", "seed", "slim_model"), envir = environment())
 
   model_results <- parLapply(cl, NMB_RUNS, fun = do_estimate)
+  names(model_results) <- NMB_RUNS
   failures <- Filter(function(result) !isTRUE(result$ok), model_results)
   models <- lapply(Filter(function(result) isTRUE(result$ok), model_results), `[[`, "model")
   if (length(failures) > 0L) {
@@ -240,6 +250,8 @@ main <- function() {
   dir.create("data/results", recursive = TRUE, showWarnings = FALSE)
   write_csv(coefs, sprintf("data/results/spatialdc_coefs_%s_%s.csv", datafile, specif))
   write_csv(modstats, sprintf("data/results/spatialdc_loglik_%s_%s.csv", datafile, specif))
+  # All fitted models, named by run number
+  saveRDS(models, sprintf("data/results/spatialdc_models_%s_%s.rds", datafile, specif))
   jsonlite::write_json(
     list(
       artifact_key = datafile,

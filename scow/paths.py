@@ -51,6 +51,16 @@ def loglik_path(scenario: str, run_name: str, output_label: str | None = None) -
     return results_dir() / filename
 
 
+def models_path(scenario: str, run_name: str, output_label: str | None = None) -> Path:
+    """R file with all fitted models of one specification."""
+    label_segment = _label_segment(output_label)
+    if label_segment:
+        filename = f"spatialdc_models_{scenario}{label_segment}__{run_name}.rds"
+    else:
+        filename = f"spatialdc_models_{scenario}_{run_name}.rds"
+    return results_dir() / filename
+
+
 def stage2_metadata_path(scenario: str, run_name: str, output_label: str | None = None) -> Path:
     label_segment = _label_segment(output_label)
     if label_segment:

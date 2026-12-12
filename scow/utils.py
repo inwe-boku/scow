@@ -8,7 +8,7 @@ import pandas as pd
 import geopandas as gpd
 from scipy.stats import t
 from config import rdir, replication_seed
-from scow.paths import coefs_path, loglik_path, stage2_metadata_path
+from scow.paths import coefs_path, loglik_path, models_path, stage2_metadata_path
 
 
 def _raise_if_nan(frame, columns, run_name, artifact_name):
@@ -89,12 +89,14 @@ def subprocess_rscript(
         source_coef = Path(work_dir) / "data" / "results" / f"spatialdc_coefs_{datafile}_{temp_run_name}.csv"
         source_loglik = Path(work_dir) / "data" / "results" / f"spatialdc_loglik_{datafile}_{temp_run_name}.csv"
         source_meta = Path(work_dir) / "data" / "results" / f"spatialdc_meta_{datafile}_{temp_run_name}.json"
+        source_models = Path(work_dir) / "data" / "results" / f"spatialdc_models_{datafile}_{temp_run_name}.rds"
         target_coef = coefs_path(datafile, artifact_run_name, output_label=output_label)
         target_loglik = loglik_path(datafile, artifact_run_name, output_label=output_label)
         target_meta = stage2_metadata_path(datafile, artifact_run_name, output_label=output_label)
         source_coef.replace(target_coef)
         source_loglik.replace(target_loglik)
         source_meta.replace(target_meta)
+        source_models.replace(models_path(datafile, artifact_run_name, output_label=output_label))
 
 
 def postprocess_spatialdc(work_dir, datafile, run_name, output_label=None):
