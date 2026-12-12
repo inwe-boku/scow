@@ -294,6 +294,7 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
         "preservation",
         "protected_areas",
         "unesco_world_heritage",
+        "vineyards",
         "buildings_in_greenland",
         "sensitive_building_land",
     ):

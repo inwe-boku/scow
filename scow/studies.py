@@ -169,6 +169,8 @@ STUDIES = {
             ),
             # Core and buffer zones, state 2024-05-14.
             unesco_world_heritage=B24["env"] + "noe_unesco_world_heritage_epsg31259.zip",
+            # State 2026-03. A 2024 state is not available.
+            vineyards=B24["env"] + "noe_weinbau_fluren_epsg31259.zip",
             alps_convention=B24["leg"] + "alpine_convention_perimeter.zip",
             clc=B24["env"] + "CLC_2018_AT_clip.zip",
             airspace=B24["env"] + "LuftraumAT_2026-01-23_080116.kmz",
@@ -188,7 +190,8 @@ STUDIES = {
         # - the BirdLife zones AZ and VZ replace important_bird_areas;
         # - overnight_stays is left out (no 2024 data);
         # - the distance to special building land with higher protection is added;
-        # - UNESCO World Heritage is added: the environmental report lists it as an exclusion criterion.
+        # - UNESCO World Heritage is added: the environmental report lists it as an exclusion criterion;
+        # - vineyards are added: the methods report names them as a new conflict criterion.
         binary=(
             "airports_buff",
             "alps_convention",
@@ -201,6 +204,7 @@ STUDIES = {
             "protected_areas",
             "restricted_military_areas",
             "unesco_world_heritage",
+            "vineyards",
             "water_bodies",
         ),
         continuous=tuple(term for term in CONTINUOUS_2014 if term != "overnight_stays")
@@ -211,7 +215,6 @@ STUDIES = {
             groundwater_and_water_protection=B24["env"] + "noe_schutz_schongebiete_epsg31259.zip",
             nature_monuments=B24["env"] + "noe_nature_monuments_rna_naturdenkmal_epsg31259.zip",
             wildlife_corridors=B24["env"] + "austria_wildlife_corridors_lrva_2022.zip",
-            wine_growing_areas=B24["env"] + "noe_weinbau_fluren_epsg31259.zip",
             material_extraction_min212=B24["env"] + "noe_regrop_min212_epsg31259.zip",
             regional_green_zone_wien_umland=B24["env"] + "REGGZ_WUNO_epsg31259.zip",
         ),

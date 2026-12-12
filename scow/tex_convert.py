@@ -15,6 +15,7 @@ convert_names = {
     'pastures': 'Pastures',
     'restricted_military_areas': 'Restricted military areas',
     'unesco_world_heritage': 'UNESCO World Heritage',
+    'vineyards': 'Vineyards',
     'water_bodies': 'Water bodies',
     'broadleaved': 'Dom. Leaf Type: Broadleaved',
     'coniferous': 'Dom. Leaf Type: Coniferous',
@@ -62,6 +63,7 @@ units = {
         'Terrain slope': r'\si{\degree}',
         'Tree cover density': r'\si{\percent}',
         'UNESCO World Heritage': '--',
+        'Vineyards': '--',
         'Water bodies': '--',
 }
 
