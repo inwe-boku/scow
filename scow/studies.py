@@ -96,8 +96,9 @@ STUDIES = {
         legal_reference="LGBl. 47/2024",
         data_root=".local/zoning_data/noe_wind_2024",
         output_key="lower_austria_wind_2024",
+        # TEST ONLY: economics as in 2014. Not acceptable for the real study; needs 2024 cost parameters.
         zoning="01_observed_decision/wind_zones_2024_epsg31259.zip",
-        # ASSUMPTION: turbine types typical on the market when the amendment was planned.
+        # Confirmed by the owner (2026-12-12).
         turbines=TURBINES_MODERN,
         # ASSUMPTION: existing stock before the decision year.
         existing_turbines_before=2024,

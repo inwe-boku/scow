@@ -23,8 +23,9 @@ def ensure_stage2_runtime():
         "--vanilla",
         "-e",
         (
+            'if (Sys.getenv("SCOW_R_USE_RENV", "1") != "0") { '
             'if (!requireNamespace("renv", quietly = TRUE)) quit(status = 1); '
-            'renv::load(project = ".", quiet = TRUE); '
+            'renv::load(project = ".", quiet = TRUE) }; '
             'for (pkg in c("logitr", "tidyverse", "broom", "jsonlite")) { '
             'if (!requireNamespace(pkg, quietly = TRUE)) quit(status = 1) }; '
             'rscript_path <- Sys.which("Rscript"); '

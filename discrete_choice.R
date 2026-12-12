@@ -1,4 +1,7 @@
 bootstrap_stage2_project_library <- function() {
+  if (Sys.getenv("SCOW_R_USE_RENV", "1") == "0") {
+    return(invisible(NULL))
+  }
   args <- commandArgs(trailingOnly = FALSE)
   file_arg <- grep("^--file=", args, value = TRUE)
   if (length(file_arg) == 0) {
