@@ -167,6 +167,8 @@ STUDIES = {
                 f"{UBA_2024}#{layer}_AT_2024"
                 for layer in ("NP", "BP", "ESG_FFH", "ESG_VSR", "NSG", "LSG", "GLT", "NAP", "S", "RAMSAR")
             ),
+            # Core and buffer zones, state 2024-05-14.
+            unesco_world_heritage=B24["env"] + "noe_unesco_world_heritage_epsg31259.zip",
             alps_convention=B24["leg"] + "alpine_convention_perimeter.zip",
             clc=B24["env"] + "CLC_2018_AT_clip.zip",
             airspace=B24["env"] + "LuftraumAT_2026-01-23_080116.kmz",
@@ -185,7 +187,8 @@ STUDIES = {
         # Owner decisions 2026-12-12:
         # - the BirdLife zones AZ and VZ replace important_bird_areas;
         # - overnight_stays is left out (no 2024 data);
-        # - the distance to special building land with higher protection is added.
+        # - the distance to special building land with higher protection is added;
+        # - UNESCO World Heritage is added: the environmental report lists it as an exclusion criterion.
         binary=(
             "airports_buff",
             "alps_convention",
@@ -197,6 +200,7 @@ STUDIES = {
             "preservation",
             "protected_areas",
             "restricted_military_areas",
+            "unesco_world_heritage",
             "water_bodies",
         ),
         continuous=tuple(term for term in CONTINUOUS_2014 if term != "overnight_stays")
@@ -206,7 +210,6 @@ STUDIES = {
             flood_discharge_areas_hq100=B24["env"] + "noe_hyd_hw100_epsg31259.zip",
             groundwater_and_water_protection=B24["env"] + "noe_schutz_schongebiete_epsg31259.zip",
             nature_monuments=B24["env"] + "noe_nature_monuments_rna_naturdenkmal_epsg31259.zip",
-            unesco_world_heritage=B24["env"] + "noe_unesco_world_heritage_epsg31259.zip",
             wildlife_corridors=B24["env"] + "austria_wildlife_corridors_lrva_2022.zip",
             wine_growing_areas=B24["env"] + "noe_weinbau_fluren_epsg31259.zip",
             material_extraction_min212=B24["env"] + "noe_regrop_min212_epsg31259.zip",

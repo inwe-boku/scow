@@ -290,7 +290,13 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
         _burn(atlas, pd.concat([standing, running]), layer)
     elif layer == "alps_convention":
         _burn(atlas, src.vector(layer), layer, touch=False)  # cell centres only, as in the 2014 study
-    elif layer in ("preservation", "protected_areas", "buildings_in_greenland", "sensitive_building_land"):
+    elif layer in (
+        "preservation",
+        "protected_areas",
+        "unesco_world_heritage",
+        "buildings_in_greenland",
+        "sensitive_building_land",
+    ):
         _burn(atlas, src.vector(layer), layer)
     elif layer == "important_bird_areas":
         _burn(atlas, src.vector(layer, where="ISO3 = 'AUT'"), layer)
