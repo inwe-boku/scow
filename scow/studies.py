@@ -141,8 +141,8 @@ STUDIES = {
         binary=BINARY_2014,
         continuous=CONTINUOUS_2014,
     ),
-    "lower_austria_wind_2024": dict(
-        **WIND,
+    "lower_austria_wind_2024": WIND
+    | dict(
         legal_reference="LGBl. 47/2024",
         data_root=".local/zoning_data/noe_wind_2024",
         output_key="lower_austria_wind_2024",
@@ -151,6 +151,17 @@ STUDIES = {
         # Owner decision 2026-12-12: register sites with a permit before 2024 count as stock,
         # because the permit was known at planning time.
         existing_turbines_before=2024,
+        # Owner decision 2026-12-12: real costs in 2023 prices. Sources and derivation: STUDIES.md, section 7.
+        economics=dict(
+            discount_rate=0.044,
+            lifetime_a=25,
+            om_fixed_eur_per_kw_a=30.0,
+            om_variable_eur_per_kwh=0.0064,
+            bos_cost_share=0.3,
+            grid_connect_cost_eur_per_kw=0.0,
+        ),
+        # Replaces cleo's cost model, which ends in 2016.
+        turbine_cost_eur_per_kw={"Enercon.E138.3500": 1610.0, "Enercon.E160.5560": 1480.0, "Vestas.V150.4200": 1620.0},
         overnight_stays_year=2023,
         sources=dict(
             # Owner decision 2026-12-12: the full 2024 zoning (P20) counts as chosen.
@@ -223,6 +234,5 @@ STUDIES = {
             material_extraction_min212=B24["env"] + "noe_regrop_min212_epsg31259.zip",
             regional_green_zone_wien_umland=B24["env"] + "REGGZ_WUNO_epsg31259.zip",
         ),
-        # TEST ONLY: economics as in 2014. The real study needs 2024 cost parameters.
     ),
 }

@@ -7,6 +7,7 @@ explicit function per term family. Each study has its own atlas under
 
 from __future__ import annotations
 
+import json
 import time
 import warnings
 from contextlib import contextmanager
@@ -19,6 +20,7 @@ import pandas as pd
 import pyogrio
 import rioxarray as rxr
 import xarray as xr
+import zarr
 from cleo.unification import Unifier
 from rasterio.enums import Resampling
 
@@ -343,6 +345,20 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
         raise KeyError(f"No build rule for layer {layer!r}")
 
 
+def set_turbine_costs(store: Path, costs: dict[str, float]) -> None:
+    """Write investment costs into the store's turbine metadata, where cleo prefers them to its own cost model."""
+    attrs = zarr.open_group(store, mode="r+").attrs
+    turbines = json.loads(attrs["cleo_turbines_json"])
+    if missing := set(costs) - {turbine["id"] for turbine in turbines}:
+        raise KeyError(f"Turbines with a cost but not in the atlas: {sorted(missing)}")
+    for turbine in turbines:
+        if turbine["id"] in costs:
+            turbine["overnight_cost_eur_per_kw"] = costs[turbine["id"]]
+        else:
+            turbine.pop("overnight_cost_eur_per_kw", None)
+    attrs["cleo_turbines_json"] = json.dumps(turbines, separators=(",", ":"), ensure_ascii=False)
+
+
 def compute_min_lcoe(atlas: cleo.Atlas, study: dict) -> xr.DataArray:
     """Quasi-LCOE per cell: the cheapest of the study's turbines."""
     cf = {"loss_factor": study["loss_factor"], "air_density": study["air_density"]}
@@ -379,6 +395,7 @@ def prepare_spatial_data(study_id: str, repo_root: Path) -> Path:
         src = Sources(study, repo_root, atlas.crs)
         interpolate_dem_to_wind_grid(atlas, src.path("elevation"))
         atlas.build()
+        set_turbine_costs(atlas._active_wind_store_path(), study.get("turbine_cost_eur_per_kw", {}))
 
     layers = ["zoning"] + base_layers(study)
     for layer in layers:
