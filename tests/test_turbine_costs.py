@@ -15,8 +15,8 @@ def test_only_the_2024_study_has_its_own_costs():
 
 
 def test_set_turbine_costs_changes_only_the_named_turbines(tmp_path):
-    meta = [{"id": "a"}, {"id": "b", "overnight_cost_eur_per_kw": 1.0}]
+    meta = [{"id": "a", "overnight_cost_eur_per_kw": 1.0}, {"id": "b"}]
     zarr.open_group(tmp_path / "wind.zarr", mode="w").attrs["cleo_turbines_json"] = json.dumps(meta)
     set_turbine_costs(tmp_path / "wind.zarr", {"b": 2.0})
     stored = json.loads(zarr.open_group(tmp_path / "wind.zarr", mode="r").attrs["cleo_turbines_json"])
-    assert stored == [{"id": "a"}, {"id": "b", "overnight_cost_eur_per_kw": 2.0}]
+    assert stored == [{"id": "a", "overnight_cost_eur_per_kw": 1.0}, {"id": "b", "overnight_cost_eur_per_kw": 2.0}]
