@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from config import repo
@@ -531,7 +532,10 @@ def _write_valuation_report(spec: EstimationSpec, parsimonious_name: str, parsim
     wtp_confidence = []
     for mod_nr in sorted(ests["mod"].unique()):
         run_estimates = ests[ests["mod"] == mod_nr]["estimate"]
-        wtp_confidence.append(run_estimates / run_estimates.loc["min_lcoe"])
+        anchor = run_estimates.loc["min_lcoe"]
+        if not np.isfinite(anchor) or anchor == 0:
+            raise ValueError(f"min_lcoe coefficient is {anchor} in run {mod_nr} of {parsimonious_name}")
+        wtp_confidence.append(run_estimates / anchor)
 
     wtp_confidence = pd.concat(wtp_confidence, axis=1)
     wtp = pd.DataFrame(index=wtp_confidence.index, columns=["Estimate", "ci95_lower", "ci95_upper"])
@@ -554,7 +558,8 @@ def _write_valuation_report(spec: EstimationSpec, parsimonious_name: str, parsim
     wtp = wtp.rename(index=convert_names)
     wtp["Unit"] = wtp.index.map(units_wtp)
     wtp.loc["Quasi-LCOE", "Unit"] = ""
-    wtp.loc["Touristic overnights", "Unit"] = r"\euro/\si{\mega\watt\hour}" + " / 1000"
+    if "Touristic overnights" in wtp.index:
+        wtp.loc["Touristic overnights", "Unit"] = r"\euro/\si{\mega\watt\hour}" + " / 1000"
     wtp.loc[wtp["Unit"].isna(), "Unit"] = r"\euro/\si{\mega\watt\hour}"
     wtp = wtp[["Unit", "Estimate", "95% confidence interval"]]
     latex_wtp = wtp.to_latex(float_format="%.3f")
@@ -730,7 +735,7 @@ def run_estimation(spec: EstimationSpec, compute: bool = True, report: bool = Tr
     if parsimonious_coeffs.loc["min_lcoe", "pval"] > 0.1:
         print(
             "WARNING: the min_lcoe coefficient is not significant at 10 % "
-            f"(p = {parsimonious_coeffs.loc['min_lcoe', 'pval']:.3f}); valuations are unstable."
+            f"(p = {parsimonious_coeffs.loc['min_lcoe', 'pval']:.3f}); valuations may be unstable."
         )
 
     if report:

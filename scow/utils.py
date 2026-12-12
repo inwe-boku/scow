@@ -73,30 +73,16 @@ def subprocess_rscript(
         str(seed),
     ] + variables
 
-    # Execute the command
-    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-    # logging.info("Starting R script ...")
+    # stderr is merged into stdout so that neither pipe can fill up and block R.
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     print("Starting R script ...")
-
-    while True:
-        output = process.stdout.readline()
-        if output == "" and process.poll() is not None:
-            break
-        if output:
-            #logging.info(output.strip())
-            print(output.strip())
-
-    stderr = process.stderr.read()
-    return_code= process.returncode
-    if return_code == 0 and stderr.strip():
-        print(stderr.strip())
-    if return_code != 0:
-        # logging.info(f"Error: {stderr.strip()}")
-        raise RuntimeError(f"R script failed with error: {stderr}")
-    else:
-        # logging.info("R script finished successfully")
-        print("R script finished successfully")
+    output = []
+    for line in process.stdout:
+        print(line.rstrip())
+        output.append(line)
+    if process.wait() != 0:
+        raise RuntimeError("R script failed:\n" + "".join(output[-50:]))
+    print("R script finished successfully")
 
     if output_label is not None:
         source_coef = Path(work_dir) / "data" / "results" / f"spatialdc_coefs_{datafile}_{temp_run_name}.csv"
