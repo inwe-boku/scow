@@ -187,6 +187,11 @@ STUDIES = {
             # Municipal boundaries from the 2014 study (all 573 codes match) with the figures of the state.
             overnight_stays=B24["env"] + "noe_gemeinden_gkz.gpkg",
             overnight_stays_table=B24["env"] + "noe_uebernachtungen_gemeinden_2012-2025.xlsx",
+            # Habitat connectivity maps (ConEn). Prepared but not offered: add a name to `continuous` to offer it.
+            habitat_alpine=B24["env"] + "conen_habitat_alpine_100m.tif",
+            habitat_forest=B24["env"] + "conen_habitat_forest_100m.tif",
+            habitat_open_land=B24["env"] + "conen_habitat_open_land_100m.tif",
+            habitat_rock_ptarmigan=B24["env"] + "conen_habitat_rock_ptarmigan_100m.tif",
         ),
         # Owner decisions 2026-12-12:
         # - the BirdLife zones AZ and VZ replace important_bird_areas;

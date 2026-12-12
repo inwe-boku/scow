@@ -20,6 +20,7 @@ import pyogrio
 import rioxarray as rxr
 import xarray as xr
 from cleo.unification import Unifier
+from rasterio.enums import Resampling
 
 from scow.studies import STUDIES
 
@@ -310,6 +311,13 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
             stays["Naechtigun"] = stays["GKZ"].map(nights)
         stays["overnight_stays"] = stays["Naechtigun"].fillna(0) / 1000
         _burn(atlas, stays, layer, column="overnight_stays")
+    elif layer.startswith("habitat_"):
+        grid = data["elevation"].rio.write_crs(atlas.crs)
+        with rxr.open_rasterio(src.path(layer), masked=True) as raster:
+            habitat = raster.squeeze(drop=True).rio.reproject_match(grid, resampling=Resampling.average)
+        habitat = habitat.assign_coords(x=grid["x"], y=grid["y"])
+        habitat.attrs["units"] = "1"
+        _stage(atlas, habitat, layer)
     elif layer in BIRDLIFE_TYPES:
         birdlife = src.vector("birdlife")
         _burn(atlas, birdlife.loc[birdlife["Typ"] == BIRDLIFE_TYPES[layer]], layer)

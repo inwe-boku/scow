@@ -15,6 +15,10 @@ convert_names = {
     'pastures': 'Pastures',
     'restricted_military_areas': 'Restricted military areas',
     'vineyards': 'Vineyards',
+    'habitat_alpine': 'Habitat connectivity: alpine',
+    'habitat_forest': 'Habitat connectivity: forest',
+    'habitat_open_land': 'Habitat connectivity: open land',
+    'habitat_rock_ptarmigan': 'Habitat connectivity: rock ptarmigan',
     'water_bodies': 'Water bodies',
     'broadleaved': 'Dom. Leaf Type: Broadleaved',
     'coniferous': 'Dom. Leaf Type: Coniferous',
@@ -62,6 +66,10 @@ units = {
         'Terrain slope': r'\si{\degree}',
         'Tree cover density': r'\si{\percent}',
         'Vineyards': '--',
+        'Habitat connectivity: alpine': '--',
+        'Habitat connectivity: forest': '--',
+        'Habitat connectivity: open land': '--',
+        'Habitat connectivity: rock ptarmigan': '--',
         'Water bodies': '--',
 }
 
