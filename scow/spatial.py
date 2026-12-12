@@ -23,7 +23,7 @@ from cleo.unification import Unifier
 
 from scow.studies import STUDIES
 
-# Rasterisation counts every cell a feature touches, as in the 2014 study.
+# Rasterisation counts every cell a feature touches, as in the 2014 study (except the Alpine Convention).
 TOUCH = True
 DEM_STRIP_ROWS = 50
 
@@ -137,10 +137,10 @@ def _stage(atlas: cleo.Atlas, da: xr.DataArray, name: str) -> None:
     atlas.landscape.add_dataarray(name, raster, if_exists="replace").materialize()
 
 
-def _burn(atlas: cleo.Atlas, frame: gpd.GeoDataFrame, name: str, column: str | None = None) -> None:
+def _burn(atlas: cleo.Atlas, frame: gpd.GeoDataFrame, name: str, column: str | None = None, touch: bool = TOUCH) -> None:
     if frame.empty:
         raise ValueError(f"No features selected for layer {name!r}")
-    atlas.landscape.rasterize(frame, name=name, column=column, all_touched=TOUCH, if_exists="replace").materialize()
+    atlas.landscape.rasterize(frame, name=name, column=column, all_touched=touch, if_exists="replace").materialize()
 
 
 def _clip(atlas: cleo.Atlas, frame: gpd.GeoDataFrame, study: dict) -> gpd.GeoDataFrame:
@@ -288,13 +288,17 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
         running = running.loc[running["GEW_KAT"].isin(MAIN_RUNNING_WATERS)].dissolve()
         standing = standing.loc[standing["FLAECHEKM2"] >= MIN_STANDING_WATER_KM2].dissolve()
         _burn(atlas, pd.concat([standing, running]), layer)
-    elif layer in ("preservation", "alps_convention", "protected_areas", "buildings_in_greenland"):
+    elif layer == "alps_convention":
+        _burn(atlas, src.vector(layer), layer, touch=False)  # cell centres only, as in the 2014 study
+    elif layer in ("preservation", "protected_areas", "buildings_in_greenland"):
         _burn(atlas, src.vector(layer), layer)
     elif layer == "important_bird_areas":
-        _burn(atlas, _clip(atlas, src.vector(layer), study), layer)
+        _burn(atlas, src.vector(layer, where="ISO3 = 'AUT'"), layer)
     elif layer == "overnight_stays":
-        stays = _clip(atlas, src.vector(layer), study).fillna({"Naechtigun": 0.0})
-        _burn(atlas, stays, layer, column="Naechtigun")
+        # In thousands. Not clipped: clipping reorders the municipalities and changes shared border cells.
+        stays = src.vector(layer)
+        stays["overnight_stays"] = stays["Naechtigun"].fillna(0) / 1000
+        _burn(atlas, stays, layer, column="overnight_stays")
     elif layer in BIRDLIFE_TYPES:
         birdlife = src.vector("birdlife")
         _burn(atlas, birdlife.loc[birdlife["Typ"] == BIRDLIFE_TYPES[layer]], layer)
