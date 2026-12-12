@@ -175,13 +175,17 @@ STUDIES = {
             buildings_in_greenland=B24["set"] + "noe_erhaltenswerte_gebaeude_rru_wi_geb_epsg31259.zip",
             # GAP: state 2025-08, not 2024.
             municipal_zoning=B24["set"] + "noe_widmungshuellen_rru_wi_huelle_epsg31259.zip",
+            # Special building land with higher protection (schools, hospitals, care homes), state 2020-12-31.
+            # The planning department (RU7) used this selection for the 2024 amendment. Not published.
+            sensitive_building_land=B24["set"] + "BS_20201231_Selektion.shp.zip",
             # Owner decision 2026-12-12: NÖ procedure register, DAT_BESCH < 2024 (866 sites).
             existing_turbines_register=B24["set"] + "noe_windkraftanlagen_verfahrensdaten_2026-10.zip",
             birdlife=B24["orn"] + "Birdlife_Zonierung_Wind_NOE_2024.zip",
         ),
         # Owner decisions 2026-12-12:
         # - the BirdLife zones AZ and VZ replace important_bird_areas;
-        # - overnight_stays is left out (no 2024 data).
+        # - overnight_stays is left out (no 2024 data);
+        # - the distance to special building land with higher protection is added.
         binary=(
             "airports_buff",
             "alps_convention",
@@ -195,7 +199,8 @@ STUDIES = {
             "restricted_military_areas",
             "water_bodies",
         ),
-        continuous=tuple(term for term in CONTINUOUS_2014 if term != "overnight_stays"),
+        continuous=tuple(term for term in CONTINUOUS_2014 if term != "overnight_stays")
+        + ("distance_sensitive_building_land",),
         # Further candidates from VARIABLE_INVENTORY.md, not in the first model. The data is in the bundle.
         candidates=dict(
             flood_discharge_areas_hq100=B24["env"] + "noe_hyd_hw100_epsg31259.zip",
