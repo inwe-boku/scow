@@ -147,15 +147,30 @@ def _clip(atlas: cleo.Atlas, frame: gpd.GeoDataFrame, study: dict) -> gpd.GeoDat
     return frame.clip(atlas.get_nuts_area(study["region"]).geometry)
 
 
-def _slope_degrees(elevation: xr.DataArray) -> xr.DataArray:
-    elev = elevation.squeeze().load()
-    data = elev.values.astype(np.float64)
-    dy = float(abs(np.diff(elev["y"].values).mean()))
-    dx = float(abs(np.diff(elev["x"].values).mean()))
-    grad_y, grad_x = np.gradient(data, dy, dx)
-    slope = np.degrees(np.arctan(np.sqrt(grad_x**2 + grad_y**2)))
-    slope[~np.isfinite(data)] = np.nan
-    return xr.DataArray(slope, coords=elev.coords, dims=elev.dims, name="slope", attrs={"units": "degree"})
+def _slope_degrees(dem: xr.DataArray) -> xr.DataArray:
+    """Slope after Horn (1981), as in the 2014 study. The outermost pixels have no slope."""
+    z = dem.values.astype("float64")
+    dx, dy = abs(dem.rio.resolution()[0]), abs(dem.rio.resolution()[1])
+    west, east = (z[:-2, i] + 2 * z[1:-1, i] + z[2:, i] for i in (slice(None, -2), slice(2, None)))
+    north, south = (z[i, :-2] + 2 * z[i, 1:-1] + z[i, 2:] for i in (slice(None, -2), slice(2, None)))
+    slope = np.full(z.shape, np.nan)
+    slope[1:-1, 1:-1] = np.degrees(np.arctan(np.hypot((east - west) / (8 * dx), (south - north) / (8 * dy))))
+    return dem.copy(data=slope)
+
+
+def _dem_to_grid(source: str, grid: xr.DataArray, transform=None) -> xr.DataArray:
+    """Interpolate the DEM, or ``transform`` of it, linearly to the cell centres of ``grid``.
+
+    The DEM is read in strips because the whole 10 m DEM does not fit into memory on smaller machines.
+    """
+    strips = []
+    with rxr.open_rasterio(source, masked=True) as dem:
+        for start in range(0, grid.sizes["y"], DEM_STRIP_ROWS):
+            strip = grid.isel(y=slice(start, start + DEM_STRIP_ROWS))
+            window = _window(dem.squeeze(drop=True), strip)
+            window = transform(window) if transform else window
+            strips.append(window.interp(x=strip["x"], y=strip["y"]).astype("float32"))
+    return xr.concat(strips, dim="y")
 
 
 def _airports(atlas: cleo.Atlas, src: Sources, study: dict) -> gpd.GeoDataFrame:
@@ -231,20 +246,11 @@ def prepare_atlas_inputs(atlas_dir: Path, study: dict, repo_root: Path) -> None:
 
 
 def interpolate_dem_to_wind_grid(atlas: cleo.Atlas, source: str) -> None:
-    """Interpolate the study DEM to the wind grid and place it where cleo reads elevation.
-
-    Linear interpolation at the cell centres, as in the 2014 baseline. The DEM is read in strips
-    because the whole 10 m DEM does not fit into memory on smaller machines.
-    """
+    """Interpolate the study DEM to the wind grid, as in the 2014 study, and place it where cleo reads elevation."""
     Unifier(chunk_policy=atlas.chunk_policy, fingerprint_method=atlas.fingerprint_method).materialize_wind(atlas)
     with xr.open_zarr(Path(atlas.path) / "wind.zarr", consolidated=False) as wind:
         grid = wind["template"].rio.write_crs(atlas.crs)
-    strips = []
-    with rxr.open_rasterio(source, masked=True) as dem:
-        for start in range(0, grid.sizes["y"], DEM_STRIP_ROWS):
-            strip = grid.isel(y=slice(start, start + DEM_STRIP_ROWS))
-            strips.append(_window(dem.squeeze(drop=True), strip).interp(x=strip["x"], y=strip["y"]).astype("float32"))
-    elevation = xr.concat(strips, dim="y").rio.write_crs(atlas.crs).rio.write_nodata(np.nan)
+    elevation = _dem_to_grid(source, grid).rio.write_crs(atlas.crs).rio.write_nodata(np.nan)
     target = Path(atlas.path) / "data" / "raw" / "AUT" / "AUT_elevation_w_bathymetry.tif"
     part = target.with_suffix(".part")
     elevation.rio.to_raster(part, driver="GTiff")
@@ -259,7 +265,9 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
     elif layer == "elevation":
         pass  # Canonical cleo layer, built from the study DEM by interpolate_dem_to_wind_grid.
     elif layer == "slope":
-        _stage(atlas, _slope_degrees(data["elevation"]), layer)
+        slope = _dem_to_grid(src.path("elevation"), data["elevation"], transform=_slope_degrees)
+        slope.attrs = {"units": "degree"}
+        _stage(atlas, slope.where(data["elevation"].notnull()), layer)
     elif layer == "tree_cover_density":
         tcd = src.raster("tree_cover_density", like=data["elevation"])
         tcd = xr.where(tcd > 200, np.nan, tcd / 100).rio.write_crs(atlas.crs).interp_like(data["elevation"])
@@ -350,9 +358,6 @@ def prepare_spatial_data(study_id: str, repo_root: Path) -> Path:
         atlas.build()
 
     layers = ["zoning"] + base_layers(study)
-    # Slope needs elevation in the atlas, even if elevation is not a model term.
-    if "slope" in layers and "elevation" not in layers:
-        layers.insert(layers.index("slope"), "elevation")
     for layer in layers:
         with timed_step(f"build {layer}"):
             build_layer(atlas, layer, src, study)
