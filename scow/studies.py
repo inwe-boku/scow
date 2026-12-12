@@ -100,7 +100,7 @@ STUDIES = {
         zoning="01_observed_decision/wind_zones_2024_epsg31259.zip",
         # Confirmed by the owner (2026-12-12).
         turbines=TURBINES_MODERN,
-        # ASSUMPTION: existing stock before the decision year.
+        # Existing stock known to the authority before the decision year.
         existing_turbines_before=2024,
         binary={
             "airports_buff": ("derived", "04_environmental_legal_context/CLC_2018_AT_clip.zip", "as 2014; airports from LuftraumAT_2026-01-23 kmz"),
@@ -113,16 +113,16 @@ STUDIES = {
             "birdlife_precaution": ("burn", "05_ornithology/Birdlife_Zonierung_Wind_NOE_2024.zip", "Typ == 'VZ'"),
             "pastures": ("derived", None, "cleo CLC category 231"),
             "preservation": ("burn", "06_legacy_review/noe_regrop_elt_preservation_epsg31259.zip"),
-            # CHOICE: protected areas as of 2024 (Umweltbundesamt) instead of WDPA.
-            "protected_areas": ("burn", "04_environmental_legal_context/naturschutzgebiete_2024.zip"),
+            # Owner decision 2026-12-12: Umweltbundesamt 2024. In NÖ it matches WDPA at Jaccard 0.995.
+            "protected_areas": ("burn", "04_environmental_legal_context/naturschutzgebiete_2024.zip", "areal layers NP, BP, ESG_FFH, ESG_VSR, NSG, LSG, GLT, NAP, S, RAMSAR"),
             "restricted_military_areas": ("burn", "04_environmental_legal_context/LuftraumAT_2026-01-23_080116.kmz", "layer 'Restricted areas military (R)'"),
             "water_bodies": ("burn", "04_environmental_legal_context/{Routen_v16,stehendeGewaesser_v16}.zip"),
         },
         continuous={
             "distance_buildings_in_greenland": ("distance", "03_distance_settlement_inputs/noe_erhaltenswerte_gebaeude_rru_wi_geb_epsg31259.zip"),
-            # GAP: the local IG Windkraft table (retrieved 2023-12) only goes up to commissioning year 2018.
-            # Candidate: NÖ procedure register, STATUS == 'Errichtet' and DAT_BESCH < 2024 (state 2026-10).
-            "distance_existing_turbines": ("distance", "03_distance_settlement_inputs/noe_windkraftanlagen_verfahrensdaten_2026-10.zip", "STATUS == 'Errichtet', DAT_BESCH < existing_turbines_before; to be checked"),
+            # Owner decision 2026-12-12: NÖ procedure register, which reflects the authority's knowledge.
+            # It differs from IG Windkraft: 65 register sites have no IGW point within 250 m, mostly with permits from 2020-2023.
+            "distance_existing_turbines": ("distance", "03_distance_settlement_inputs/noe_windkraftanlagen_verfahrensdaten_2026-10.zip", "STATUS == 'Errichtet', DAT_BESCH < existing_turbines_before"),
             # GAP: the zoning-hull file is the 2025-08 state, not 2024.
             "distance_greenland_zonings": ("distance", "03_distance_settlement_inputs/noe_widmungshuellen_rru_wi_huelle_epsg31259.zip", GREENLAND),
             "distance_other_building_land": ("distance", "03_distance_settlement_inputs/noe_widmungshuellen_rru_wi_huelle_epsg31259.zip", OTHER_BUILDING),
