@@ -236,15 +236,16 @@ def prepare_atlas_inputs(atlas_dir: Path, study: dict, repo_root: Path) -> None:
     if dem.exists():
         return  # extracted by an earlier run
     archive, _, member = source.partition(".zip/")
-    with tempfile.NamedTemporaryFile(dir=raw, suffix=".part", delete=False) as fout:
-        part = Path(fout.name)
+    part = None
     try:
-        with zipfile.ZipFile(repo_root / study["data_root"] / f"{archive}.zip") as zf, zf.open(member) as fin:
-            with open(part, "wb") as out:
-                shutil.copyfileobj(fin, out, length=16 << 20)
+        with tempfile.NamedTemporaryFile(dir=raw, suffix=".part", delete=False) as fout:
+            part = Path(fout.name)
+            with zipfile.ZipFile(repo_root / study["data_root"] / f"{archive}.zip") as zf, zf.open(member) as fin:
+                shutil.copyfileobj(fin, fout, length=16 << 20)
         part.rename(dem)
     finally:
-        part.unlink(missing_ok=True)  # our own partial copy, if the rename did not happen
+        if part is not None:
+            part.unlink(missing_ok=True)  # our own partial copy, if the rename did not happen
 
 
 def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> None:
