@@ -26,6 +26,7 @@ TURBINES_2014 = (
     "Vestas.V112.3075",
 )
 TURBINES_MODERN = ("Enercon.E138.3500", "Enercon.E160.5560", "Vestas.V150.4200")
+TURBINES_2024 = TURBINES_MODERN + ("Vestas.V162.6200",)
 
 WIND = dict(
     region="Niederösterreich",
@@ -63,7 +64,7 @@ BINARY_2014 = (
     "water_bodies",
 )
 CONTINUOUS_2014 = (
-    # Shares of the cell, not yes/no, since 2026-12-13 (owner decision).
+    # Shares of the cell, not yes/no. They replace tree cover density and its interactions (owner decisions 2026-12-13).
     "broadleaved",
     "coniferous",
     "distance_buildings_in_greenland",
@@ -77,15 +78,11 @@ CONTINUOUS_2014 = (
     "min_lcoe",
     "overnight_stays",
     "slope",
-    "tree_cover_density",
-    "tree_cover_density:broadleaved",
-    "tree_cover_density:coniferous",
 )
 
 SOURCES_2014 = dict(
     zoning="zones/Zonierung_noe.shp",
     elevation="elevation/dhm_at_lamb_10m_2018.tif",
-    tree_cover_density="forest/2015/TCD_2015_020m_at_31287_d02/TCD_2015_020m_at_31287_d02.tif",
     leaf_type="forest/2015/DLT_2015_020m_at_31287_d02/DLT_2015_020m_at_31287_d02.tif",
     running_waters="water_bodies/Fliessgewaesser.shp",
     standing_waters="water_bodies/StehendeGewaesser.shp",
@@ -155,8 +152,8 @@ STUDIES = {
         loss_factor=0.67,
         data_root=".local/zoning_data/noe_wind_2024",
         output_key="lower_austria_wind_2024",
-        # Confirmed by the owner (2026-12-12).
-        turbines=TURBINES_MODERN,
+        # Confirmed by the owner (2026-12-12); V162 added by owner decision 2026-12-13.
+        turbines=TURBINES_2024,
         # Owner decision 2026-12-12: register sites with a permit before 2024 count as stock,
         # because the permit was known at planning time.
         existing_turbines_before=2024,
@@ -170,14 +167,18 @@ STUDIES = {
             grid_connect_cost_eur_per_kw=0.0,
         ),
         # Replaces cleo's cost model, which ends in 2016.
-        turbine_cost_eur_per_kw={"Enercon.E138.3500": 1610.0, "Enercon.E160.5560": 1480.0, "Vestas.V150.4200": 1620.0},
+        turbine_cost_eur_per_kw={
+            "Enercon.E138.3500": 1610.0,
+            "Enercon.E160.5560": 1480.0,
+            "Vestas.V150.4200": 1620.0,
+            "Vestas.V162.6200": 1390.0,
+        },
         overnight_stays_year=2023,
         sources=dict(
             # Owner decision 2026-12-12: the full 2024 zoning (P20) counts as chosen.
             zoning=B24["obs"] + "wind_zones_2024_epsg31259.zip",
             elevation=B24["res"] + "ogd-10m-at.zip/dhm_at_lamb_10m_2018.tif",
             # GAP: forest data exists only for 2015.
-            tree_cover_density=FOREST_2015_ZIP + "TCD_2015_020m_at_31287_d02/TCD_2015_020m_at_31287_d02.tif",
             leaf_type=FOREST_2015_ZIP + "DLT_2015_020m_at_31287_d02/DLT_2015_020m_at_31287_d02.tif",
             running_waters=B24["env"] + "Routen_v16.zip",
             standing_waters=B24["env"] + "stehendeGewaesser_v16.zip",
@@ -210,10 +211,11 @@ STUDIES = {
             overnight_stays_table=B24["env"] + "noe_uebernachtungen_gemeinden_2012-2025.xlsx",
             # Connectivity of red deer habitat (ConEn), cell average. Offered since 2026-12-13 (owner decision).
             connectivity_red_deer=B24["env"] + "conen_connectivity_red_deer_100m.tif",
+            # Location of forest habitats, over several species (ConEn). Offered since 2026-12-13 (owner decision).
+            habitat_forest=B24["env"] + "conen_habitat_forest_100m.tif",
             # Further ConEn maps: habitat locations, and connectivity for the rock ptarmigan.
             # Prepared but not offered: add a name to `continuous` to offer it.
             habitat_alpine=B24["env"] + "conen_habitat_alpine_100m.tif",
-            habitat_forest=B24["env"] + "conen_habitat_forest_100m.tif",
             habitat_open_land=B24["env"] + "conen_habitat_open_land_100m.tif",
             habitat_rock_ptarmigan=B24["env"] + "conen_habitat_rock_ptarmigan_100m.tif",
         ),
@@ -222,7 +224,7 @@ STUDIES = {
         # - overnight_stays uses 2023, the last full year before the decision;
         # - the distance to special building land with higher protection is added;
         # - vineyards are added: the methods report names them as a new conflict criterion.
-        # Owner decision 2026-12-13: the average connectivity of red deer habitat is added.
+        # Owner decisions 2026-12-13: the average connectivity of red deer habitat and the forest habitats are added.
         binary=(
             "airports_buff",
             "alps_convention",
@@ -235,7 +237,7 @@ STUDIES = {
             "vineyards",
             "water_bodies",
         ),
-        continuous=CONTINUOUS_2014 + ("connectivity_red_deer", "distance_sensitive_building_land"),
+        continuous=CONTINUOUS_2014 + ("connectivity_red_deer", "distance_sensitive_building_land", "habitat_forest"),
         # Further candidates from VARIABLE_INVENTORY.md, not in the first model. The data is in the bundle.
         candidates=dict(
             flood_discharge_areas_hq100=B24["env"] + "noe_hyd_hw100_epsg31259.zip",
@@ -250,6 +252,7 @@ STUDIES = {
 }
 
 # Sensitivity of the 2024 study to the yield: 28.8 % (value of the 2014 study) and 36 % below the gross yield.
+# Run them only on request of the owner (decision 2026-12-13).
 for _label, _loss_factor in (("yield_288", 0.71197), ("yield_360", 0.64)):
     _study = STUDIES["lower_austria_wind_2024"]
     STUDIES[f"lower_austria_wind_2024_{_label}"] = _study | dict(

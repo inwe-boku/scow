@@ -28,6 +28,17 @@ def test_v150_curve_is_the_4200_kw_mode():
     assert [round(kw[v]) for v in (3, 7, 10, 13, 24.5, 25)] == [81, 1711, 4047, 4200, 1570, 0]
 
 
+def test_v162_curve_is_the_6200_kw_mode():
+    turbine = yaml.safe_load((REPO / "resources" / "Vestas.V162.6200.yml").read_text())
+    kw = dict(zip(turbine["V"], np.array(turbine["cf"]) * turbine["capacity"]))
+    assert [round(kw[v]) for v in (3, 7, 10, 13, 24, 24.5)] == [34, 2000, 5483, 6200, 2451, 0]
+
+
+def test_2024_turbines_have_a_cost():
+    study = STUDIES["lower_austria_wind_2024"]
+    assert set(study["turbines"]) == set(study["turbine_cost_eur_per_kw"])
+
+
 def test_yield_sensitivities_change_only_the_yield():
     base = STUDIES["lower_austria_wind_2024"]
     for label in ("yield_288", "yield_360"):

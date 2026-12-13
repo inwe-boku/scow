@@ -1,0 +1,24 @@
+# Wind turbine data
+manufacturer: Vestas
+model: V162
+# rated capacity in kW
+capacity: 6200
+# rotor diameter in meters
+rotor_diameter: 162
+# hub height in meters: the most common one among the V162-6.2 permits in Lower Austria before 2024 (tip height 247 m)
+hub_height: 166
+# commissioning year for Rinne cost model | max is 2016
+commissioning_year: 2016
+
+# wind turbine power curve
+# wind velocity in m/s
+V: [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10, 10.5, 11, 11.5, 12, 12.5, 13,
+     13.5, 14, 14.5, 15, 15.5, 16, 16.5, 17, 17.5, 18, 18.5, 19, 19.5, 20, 20.5, 21, 21.5, 22, 22.5, 23, 23.5, 24,
+     24.5, 25, 25.5, 26, 26.5, 27, 27.5, 28, 28.5, 29, 29.5, 30]
+# capacity factor as a share of rated power. Vestas Performance Specification V162-6.2 MW, document 0107-3707 V02
+# (2023-03-31), table 6.1: mode PO6200, air density 1.225 kg/m3, cut-out at 24 m/s. Public copy:
+# https://www.uvp-verbund.de/documents-ige-ng/igc_th/cceef14a-1f5a-49ee-835c-9c829180cc15/Kap03_01_05_Leistungsspezifikation.pdf
+cf: [0, 0, 0, 0, 0, 0.00548, 0.02419, 0.0471, 0.07532, 0.10903, 0.14952, 0.19823, 0.25548, 0.32258, 0.39935, 0.48661,
+     0.58484, 0.69097, 0.79306, 0.88435, 0.94871, 0.98613, 0.99613, 0.99952, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.99774,
+     0.98016, 0.94403, 0.90161, 0.86258, 0.82177, 0.77823, 0.73194, 0.68565, 0.63774, 0.59097, 0.54306, 0.49419,
+     0.44565, 0.39532, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]

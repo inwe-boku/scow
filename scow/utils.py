@@ -118,7 +118,7 @@ def postprocess_spatialdc(work_dir, datafile, run_name, output_label=None):
     coefs = ests[['term', 'estimate']].groupby(['term']).mean()
     coefs['std'] = ests[['term', 'estimate']].groupby(['term']).std()
     coefs['tstat'] = coefs['estimate'] / coefs['std']
-    coefs['pval'] = t.sf(np.abs(coefs['tstat']), n - 1)
+    coefs['pval'] = 2 * t.sf(np.abs(coefs['tstat']), n - 1)  # two-sided (owner decision 2026-12-13)
     if 'min_lcoe' in coefs.index:
         anchor = coefs.loc['min_lcoe', 'estimate']
         if not np.isfinite(anchor) or anchor == 0:
