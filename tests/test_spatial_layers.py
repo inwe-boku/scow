@@ -7,7 +7,7 @@ import xarray as xr
 import yaml
 from shapely.geometry import Point, box
 
-from scow.spatial import GWA_FILES, NUTS_FILES, centre_inside, distance_km, prepare_atlas_inputs
+from scow.spatial import GWA_FILES, NUTS_FILES, centre_inside, distance_km, national_border, prepare_atlas_inputs
 from scow.studies import STUDIES
 
 REPO = Path(__file__).resolve().parents[1]
@@ -27,6 +27,21 @@ def test_centre_inside_ignores_cells_that_are_only_touched():
     # Covers the middle cell of the upper row and touches its neighbours.
     frame = gpd.GeoDataFrame(geometry=[box(150, 180, 450, 400)], crs="EPSG:31287")
     assert centre_inside(frame, grid).values.tolist() == [[False, True, False], [False, False, False]]
+
+
+def test_national_border_is_the_edge_of_the_country_without_gaps_inside():
+    grid = xr.DataArray(np.zeros((2, 5)), coords={"y": [300.0, 100.0], "x": [100.0, 300.0, 500.0, 700.0, 900.0]}, dims=("y", "x"))
+    # Two municipalities with a gap of one metre between them. The country ends at x = 790.
+    austria = gpd.GeoDataFrame(geometry=[box(-9000, -9000, 399, 9000), box(400, -9000, 790, 9000)], crs="EPSG:31287")
+    distance = distance_km(national_border(austria, grid), grid, margin_m=1000)
+    assert distance.values[0] == pytest.approx([0.6, 0.4, 0.2, 0.0, 0.0])
+
+
+def test_both_decisions_offer_the_same_variables():
+    old, new = STUDIES["lower_austria_wind_2014"], STUDIES["lower_austria_wind_2024"]
+    only_2024 = {"vineyards", "connectivity_red_deer", "distance_sensitive_building_land", "habitat_forest"}
+    assert set(new["binary"] + new["continuous"]) - set(old["binary"] + old["continuous"]) == only_2024
+    assert set(old["binary"] + old["continuous"]) < set(new["binary"] + new["continuous"])
 
 
 def test_v150_curve_is_the_4200_kw_mode():

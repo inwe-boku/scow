@@ -9,7 +9,7 @@ A study names:
 Stage 1 (``scow/spatial.py``) builds each model term from these sources
 with one explicit function per term family.
 
-Source paths are relative to the study's ``data_root``. A path through an
+Source paths are relative to the repository. A path through an
 archive is written as ``archive.zip/member``. A layer inside a multi-layer
 file is written as ``file#layer``.
 """
@@ -54,66 +54,81 @@ WIND = dict(
     nuts="data/site/nuts",
 )
 
-BINARY_2014 = (
+# Offered in both studies (owner decision 2026-12-13: same methods, each with the data known at the time of its decision).
+BINARY = (
     "airports_buff",
     "alps_convention",
-    "important_bird_areas",
-    "protected_areas:important_bird_areas",
+    "birdlife_exclusion",
+    "birdlife_precaution",
     "pastures",
     "preservation",
     "protected_areas",
     "restricted_military_areas",
     "water_bodies",
 )
-CONTINUOUS_2014 = (
+CONTINUOUS = (
     # Shares of the cell, not yes/no. They replace tree cover density and its interactions (owner decisions 2026-12-13).
     "broadleaved",
     "coniferous",
     "distance_buildings_in_greenland",
     "distance_existing_turbines",
     "distance_greenland_zonings",
+    "distance_national_border",
     "distance_other_building_land",
     "distance_power_lines",
     "distance_residential_buildings",
     "distance_roads",
     "elevation",
+    # Share of forest in the Weinviertel and the Industrieviertel, 0 elsewhere. The 2014 zoning left out all forest there.
+    "forest_wein_industrieviertel",
     "min_lcoe",
     "overnight_stays",
     "slope",
 )
 
+SITE = "data/site/"
+NOE_2014 = ".local/noe_wind_2014/"
+_BUNDLE_2024 = ".local/zoning_data/noe_wind_2024/"
+B24 = dict(
+    obs=_BUNDLE_2024 + "01_observed_decision/",
+    res=_BUNDLE_2024 + "02_resource_cost_inputs/",
+    set=_BUNDLE_2024 + "03_distance_settlement_inputs/",
+    env=_BUNDLE_2024 + "04_environmental_legal_context/",
+    orn=_BUNDLE_2024 + "05_ornithology/",
+    leg=_BUNDLE_2024 + "06_legacy_review/",
+)
+MOORS = B24["env"] + "moorinventar_at_v1-1_2025.zip/MoorinventarAT.gpkg#MoorinventarAT_v1"
+AUSTRIA = SITE + "vgd/VGD_0.shp"  # BEV, cadastral municipalities of Austria
+
 SOURCES_2014 = dict(
-    zoning="zones/Zonierung_noe.shp",
-    elevation="elevation/dhm_at_lamb_10m_2018.tif",
-    leaf_type="forest/2015/DLT_2015_020m_at_31287_d02/DLT_2015_020m_at_31287_d02.tif",
-    running_waters="water_bodies/Fliessgewaesser.shp",
-    standing_waters="water_bodies/StehendeGewaesser.shp",
-    preservation="preservation/RRU_REGROP_ELTPolygon_0.shp",
+    zoning=SITE + "zones/Zonierung_noe.shp",
+    elevation=SITE + "elevation/dhm_at_lamb_10m_2018.tif",
+    leaf_type=SITE + "forest/2012/DLT_2012_020m_at_31287_d02/DLT_2012_020m_at_31287_d02.tif",
+    running_waters=SITE + "water_bodies/Fliessgewaesser.shp",
+    standing_waters=SITE + "water_bodies/StehendeGewaesser.shp",
+    preservation=SITE + "preservation/RRU_REGROP_ELTPolygon_0.shp",  # state 2015-07-13
+    # Areas protected later lie within older ones, so the state of 2023 equals that of 2013 (difference below 0.001 km²).
     protected_areas=tuple(
-        f"schutzgebiete/WDPA_WDOECM_Dec2023_Public_AUT_shp-polygons_{i}.shp" for i in (1, 2, 3)
-    ),
-    alps_convention="alps/alpsconvention.shp",
-    clc="clc/CLC_2018_AT.shp",
-    airspace="airspace/20231228LuftraumAT.kml",
-    power_lines="buildings/BAU_2700_STROMLEITUNG_L_0.shp",
-    roads="gip/gip_network_ogd.gpkg#EDGE_OGD",
-    buildings_in_greenland="landuse/Erhaltenswerte_gebaeude.shp",
-    municipal_zoning="landuse/Widmungen_noe.shp",
-    # IG Windkraft table (retrieved 2023-12) joined to BEV turbine points.
-    existing_turbines_igw="AT_turbines/igwturbines.csv",
-    existing_turbines_bev="buildings/BAU_2200_BETRIEB_P_0.shp",
-    important_bird_areas="iba/Europe_KBA.shp",  # restricted: BirdLife International
-    overnight_stays="tourism/Naechtigungen.shp",  # restricted: Statistik Austria
+        SITE + f"schutzgebiete/WDPA_WDOECM_Dec2023_Public_AUT_shp-polygons_{i}.shp" for i in (1, 2, 3)
+    )
+    + (NOE_2014 + "natural_monuments_2014.gpkg", MOORS),
+    alps_convention=SITE + "alps/alpsconvention.shp",
+    clc=SITE + "clc/CLC_2018_AT.shp",  # GAP: 2018, not 2012
+    airspace=SITE + "airspace/20231228LuftraumAT.kml",
+    power_lines=SITE + "buildings/BAU_2700_STROMLEITUNG_L_0.shp",  # GAP: state 2023
+    roads=SITE + "gip/gip_network_ogd.gpkg#EDGE_OGD",
+    buildings_in_greenland=SITE + "landuse/Erhaltenswerte_gebaeude.shp",  # GAP: state 2023-11
+    municipal_zoning=SITE + "landuse/Widmungen_noe.shp",  # GAP: state 2023-12
+    # The register lacks turbines dismantled since; the table of IG Windkraft retrieved in 2023-12 has many of them.
+    existing_turbines_register=B24["set"] + "noe_windkraftanlagen_verfahrensdaten_2026-10.zip",
+    existing_turbines_igw=SITE + "AT_turbines/igwturbines.csv",
+    # Zones of the BirdLife study of 2013-11-11, read from its maps. Derivation: make_layers.py in the same folder.
+    birdlife=NOE_2014 + "birdlife_zoning_2013.gpkg",
+    overnight_stays=B24["env"] + "noe_gemeinden_gkz.gpkg",
+    overnight_stays_table=B24["env"] + "noe_uebernachtungen_gemeinden_2012-2025.xlsx",
+    austria=AUSTRIA,
 )
 
-B24 = dict(
-    obs="01_observed_decision/",
-    res="02_resource_cost_inputs/",
-    set="03_distance_settlement_inputs/",
-    env="04_environmental_legal_context/",
-    orn="05_ornithology/",
-    leg="06_legacy_review/",
-)
 UBA_2024 = B24["env"] + "naturschutzgebiete_2024.zip/SG_AT_2024_v_April.gpkg"
 
 # The file of the 2014 zones consists of about 23,000 separate dots. They are joined by widening them by this distance
@@ -124,32 +139,31 @@ STUDIES = {
     "lower_austria_wind_2014": dict(
         **WIND,
         legal_reference="LGBl. 8001/1-0",
-        data_root="data/site",
         zoning_gap_m=ZONING_GAP_2014_M,
         output_key="2014",
         turbines=TURBINES_2014,
-        existing_turbines_before=2015,
+        existing_turbines_before=2014,
+        overnight_stays_year=2013,
         sources=SOURCES_2014,
-        binary=BINARY_2014,
-        continuous=CONTINUOUS_2014,
+        binary=BINARY,
+        continuous=CONTINUOUS,
     ),
     # The 2014 decision valued with modern turbines (former runtime label "modern").
     "lower_austria_wind_2014_modern": dict(
         **WIND,
         legal_reference="LGBl. 8001/1-0",
-        data_root="data/site",
         zoning_gap_m=ZONING_GAP_2014_M,
         output_key="modern",
         turbines=TURBINES_MODERN,
-        existing_turbines_before=2015,
+        existing_turbines_before=2014,
+        overnight_stays_year=2013,
         sources=SOURCES_2014,
-        binary=BINARY_2014,
-        continuous=CONTINUOUS_2014,
+        binary=BINARY,
+        continuous=CONTINUOUS,
     ),
     "lower_austria_wind_2024": WIND
     | dict(
         legal_reference="LGBl. 47/2024",
-        data_root=".local/zoning_data/noe_wind_2024",
         output_key="lower_austria_wind_2024",
         # Confirmed by the owner (2026-12-12); V162 added by owner decision 2026-12-13.
         turbines=TURBINES_2024,
@@ -188,18 +202,19 @@ STUDIES = {
             # Owner decision 2026-12-12: Umweltbundesamt 2024 (matches WDPA at Jaccard 0.995 in NÖ).
             protected_areas=tuple(
                 f"{UBA_2024}#{layer}_AT_2024"
-                for layer in ("NP", "BP", "ESG_FFH", "ESG_VSR", "NSG", "LSG", "GLT", "NAP", "S", "RAMSAR")
-            ),
+                for layer in ("NP", "BP", "ESG_FFH", "ESG_VSR", "NSG", "LSG", "GLT", "NAP", "S", "RAMSAR", "NDKM")
+            )
+            + (MOORS,),
             # State 2026-03. A 2024 state is not available.
             vineyards=B24["env"] + "noe_weinbau_fluren_epsg31259.zip",
             alps_convention=B24["leg"] + "alpine_convention_perimeter.zip",
             clc=B24["env"] + "CLC_2018_AT_clip.zip",
-            airspace=B24["env"] + "LuftraumAT_2026-01-23_080116.kmz",
+            airspace=SITE + "airspace/20231228LuftraumAT.kml",
             power_lines=B24["set"] + "DLM_2000_BAUTEN_20240507.zip/BAU_2700_STROMLEITUNG_L.shp",
             roads=B24["set"] + "B_gip_network_ogd.zip/gip_network_ogd.gpkg#EDGE_OGD",
-            buildings_in_greenland=B24["set"] + "noe_erhaltenswerte_gebaeude_rru_wi_geb_epsg31259.zip",
-            # GAP: state 2025-08, not 2024.
-            municipal_zoning=B24["set"] + "noe_widmungshuellen_rru_wi_huelle_epsg31259.zip",
+            buildings_in_greenland=SITE + "landuse/Erhaltenswerte_gebaeude.shp",
+            # State 2023-12, before the decision. The planners used the state of 2021-12-31.
+            municipal_zoning=SITE + "landuse/Widmungen_noe.shp",
             # Special building land with higher protection (schools, hospitals, care homes), state 2020-12-31.
             # The planning department (RU7) used this selection for the 2024 amendment. Not published.
             sensitive_building_land=B24["set"] + "BS_20201231_Selektion.shp.zip",
@@ -210,6 +225,7 @@ STUDIES = {
             # Municipal boundaries from the 2014 study (all 573 codes match) with the figures of the state.
             overnight_stays=B24["env"] + "noe_gemeinden_gkz.gpkg",
             overnight_stays_table=B24["env"] + "noe_uebernachtungen_gemeinden_2012-2025.xlsx",
+            austria=AUSTRIA,
             # Connectivity of red deer habitat (ConEn), cell average. Offered since 2026-12-13 (owner decision).
             connectivity_red_deer=B24["env"] + "conen_connectivity_red_deer_100m.tif",
             # Location of forest habitats, over several species (ConEn). Offered since 2026-12-13 (owner decision).
@@ -221,24 +237,12 @@ STUDIES = {
             habitat_rock_ptarmigan=B24["env"] + "conen_habitat_rock_ptarmigan_100m.tif",
         ),
         # Owner decisions 2026-12-12:
-        # - the BirdLife zones AZ and VZ replace important_bird_areas;
         # - overnight_stays uses 2023, the last full year before the decision;
         # - the distance to special building land with higher protection is added;
         # - vineyards are added: the methods report names them as a new conflict criterion.
         # Owner decisions 2026-12-13: the average connectivity of red deer habitat and the forest habitats are added.
-        binary=(
-            "airports_buff",
-            "alps_convention",
-            "birdlife_exclusion",
-            "birdlife_precaution",
-            "pastures",
-            "preservation",
-            "protected_areas",
-            "restricted_military_areas",
-            "vineyards",
-            "water_bodies",
-        ),
-        continuous=CONTINUOUS_2014 + ("connectivity_red_deer", "distance_sensitive_building_land", "habitat_forest"),
+        binary=BINARY + ("vineyards",),
+        continuous=CONTINUOUS + ("connectivity_red_deer", "distance_sensitive_building_land", "habitat_forest"),
         # Further candidates from VARIABLE_INVENTORY.md, not in the first model. The data is in the bundle.
         candidates=dict(
             flood_discharge_areas_hq100=B24["env"] + "noe_hyd_hw100_epsg31259.zip",

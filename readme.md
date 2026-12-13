@@ -38,7 +38,7 @@ The original 2014 wind-zoning geometry is also staged locally under `data/site/z
 
 Those local files are not tracked in git and are not redistributed by this repository. Fresh checkouts still need to obtain the restricted sources separately.
 
-When those local 2014 sources are present, the live stage-1 rebuild path uses them for the `zoning`, `important_bird_areas`, and `overnight_stays` covariates. Without them, stage 1 still falls back to the restricted-data placeholder behavior for `important_bird_areas` and `overnight_stays`.
+The sources of each study are named in `scow/studies.py` and described in `STUDIES.md`. Since 2026-12-13 stage 1 uses neither the Important Bird Areas nor the file of Statistics Austria: the bird zones proposed by BirdLife Austria and the overnight stays published by the state replace them. A missing source stops the run.
 
 All other data are downloaded from sources referenced in:
 ```python

@@ -26,6 +26,7 @@ import zarr
 from cleo.unification import Unifier
 from rasterio.enums import Resampling
 from scipy.ndimage import distance_transform_edt
+from shapely.geometry import box
 
 from scow.studies import STUDIES
 
@@ -51,7 +52,10 @@ OTHER_BUILDING = ("Bauland Betriebsnutzung", "Bauland-Sondergebiet", "Bauland-Ke
 GREENLAND = ("Grünland-Campingplatz", "Grünland-Kleingarten", "Grünland-land- und forstwirtschaftliche Hofstelle")
 # Buffer distances by ICAO code: Vöslau, Wr. Neustadt/West MIL, Wr. Neustadt/Ost, Wien-Schwechat, Tulln MIL.
 AIRPORT_BUFFERS_M = {"LOAV": 2500, "LOXN": 5000, "LOAN": 5000, "LOWW": 6250, "LOXT": 5000}
-LEAF_TYPE_CODES = {"broadleaved": (1,), "coniferous": (2,)}  # HRL forest 2015; a study can name its own
+LEAF_TYPE_CODES = {"broadleaved": (1,), "coniferous": (2,)}  # HRL forest; a study can name its own
+LEAF_TYPE_NO_DATA = 254  # and above: unclassified or outside, in HRL forest and CLCplus
+# Weinviertel and Industrieviertel by district, the first three digits of the municipality code (GKZ).
+WEIN_INDUSTRIEVIERTEL = (308, 310, 312, 316) + (304, 306, 307, 317, 318, 323)
 BIRDLIFE_TYPES = {"birdlife_exclusion": "AZ", "birdlife_precaution": "VZ"}
 BIRDLIFE_NOT_ASSESSED = "SekROP2014"  # the wind power zones of 2014
 
@@ -82,7 +86,7 @@ def term_columns(study: dict) -> list[str]:
 
 
 def base_layers(study: dict) -> list[str]:
-    """Layers to build from one source each: the term columns except min_lcoe and the distances."""
+    """The term columns except min_lcoe and the distances, in the order to build them."""
     return [column for column in term_columns(study) if column != "min_lcoe" and not column.startswith("distance_")]
 
 
@@ -91,7 +95,7 @@ class Sources:
 
     def __init__(self, study: dict, repo_root: Path, crs: str):
         self.study = study
-        self.root = repo_root / study["data_root"]
+        self.root = repo_root
         self.crs = crs
 
     def path(self, key: str) -> str:
@@ -215,26 +219,19 @@ def _airports(atlas: cleo.Atlas, src: Sources, study: dict) -> gpd.GeoDataFrame:
 
 
 def _existing_turbines(atlas: cleo.Atlas, src: Sources, study: dict) -> gpd.GeoDataFrame:
+    """Turbines in Lower Austria with a permit before the cutoff year, and others in Austria commissioned before it."""
     cutoff = study["existing_turbines_before"]
-    if "existing_turbines_register" in study["sources"]:
-        register = src.vector("existing_turbines_register")
-        register = register.loc[register["DAT_BESCH"].dt.year < cutoff]
-        # The register ends at the state border. Turbines in the rest of Austria: IG Windkraft, commissioned before the cutoff.
-        igw = pd.read_csv(src.path("existing_turbines_elsewhere"), sep=";").dropna(subset=["lon", "lat"])
-        igw = igw.loc[igw["Jahr"] < cutoff]
-        igw = gpd.GeoDataFrame(igw, geometry=gpd.points_from_xy(igw["lon"], igw["lat"]), crs="EPSG:4326").to_crs(atlas.crs)
-        # The municipal boundaries are exact; the NUTS boundary is generalised and misplaces turbines near the border.
-        elsewhere = igw.loc[~igw.within(src.vector("overnight_stays").union_all())]
-        return pd.concat([register[["geometry"]], elsewhere[["geometry"]]], ignore_index=True)
-    # 2014 recipe: BEV turbine points, commissioning year from IG Windkraft (else BEV creation date).
-    bev = src.vector("existing_turbines_bev")
-    bev = bev.loc[bev["F_CODE"] == 2202]
-    bev["geometry"] = bev.geometry.buffer(20)
-    igw = pd.read_csv(src.path("existing_turbines_igw"), sep=";", decimal=",")
+    register = src.vector("existing_turbines_register")
+    register = register.loc[register["DAT_BESCH"].dt.year < cutoff]
+    complete = "existing_turbines_igw" in study["sources"]
+    path = src.path("existing_turbines_igw" if complete else "existing_turbines_elsewhere")
+    igw = pd.read_csv(path, sep=";", decimal="," if complete else ".").dropna(subset=["lon", "lat"])
+    igw = igw.loc[igw["Jahr"] < cutoff]
     igw = gpd.GeoDataFrame(igw, geometry=gpd.points_from_xy(igw["lon"], igw["lat"]), crs="EPSG:4326").to_crs(atlas.crs)
-    turbines = bev.sjoin(igw, how="left", predicate="contains").reset_index(drop=True)
-    year = turbines["Jahr"].fillna(pd.to_datetime(turbines["ERSTELLDAT"]).dt.year).astype(int)
-    return turbines.loc[year < cutoff]
+    if not complete:
+        # The municipal boundaries are exact; the NUTS boundary is generalised and misplaces turbines near the border.
+        igw = igw.loc[~igw.within(src.vector("overnight_stays").union_all())]
+    return pd.concat([register[["geometry"]], igw[["geometry"]]], ignore_index=True)
 
 
 def _municipal_zoning(src: Sources, categories: tuple[str, ...]) -> gpd.GeoDataFrame:
@@ -316,13 +313,19 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
         tcd.attrs["units"] = "%"
         _stage(atlas, tcd, layer)
     elif layer in ("broadleaved", "coniferous"):
-        # Share of the cell covered by this type of tree. 255 = no data.
+        # Share of the cell covered by this type of tree.
         dlt = src.raster("leaf_type", like=data["elevation"])
         codes = study.get("leaf_type_codes", LEAF_TYPE_CODES)[layer]
-        leaf = dlt.isin(codes).astype("float32").where(dlt.notnull() & (dlt != 255))
+        leaf = dlt.isin(codes).astype("float32").where(dlt < LEAF_TYPE_NO_DATA)
         # With NaN declared as no data, cells at the edge of the source use the pixels that exist.
         leaf = leaf.rio.write_crs(dlt.rio.crs).rio.write_nodata(np.nan)
         _stage(atlas, _cell_average(leaf, data["elevation"], atlas.crs), layer)
+    elif layer == "forest_wein_industrieviertel":
+        municipalities = src.vector("overnight_stays")
+        region = centre_inside(municipalities.loc[(municipalities["GKZ"] // 100).isin(WEIN_INDUSTRIEVIERTEL)], data["elevation"])
+        forest = (data["broadleaved"] + data["coniferous"]).load()
+        forest.attrs["units"] = "1"
+        _stage(atlas, forest.where(region | forest.isnull(), 0), layer)
     elif layer == "pastures":
         clc = src.vector("clc")
         _burn(atlas, clc.loc[clc["CODE_18"].astype(int) == 231], layer, touch=False)  # as in the 2014 study
@@ -340,17 +343,13 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
         "vineyards",
     ):
         _burn(atlas, src.vector(layer), layer)
-    elif layer == "important_bird_areas":
-        _burn(atlas, src.vector(layer, where="ISO3 = 'AUT'"), layer)
     elif layer == "overnight_stays":
         # In thousands. Not clipped: clipping reorders the municipalities and changes shared border cells.
+        # The first column of a year is the total. Municipalities without a figure ("-") count as zero.
         stays = src.vector(layer)
-        if "overnight_stays_table" in study["sources"]:
-            # The first column of a year is the total. Municipalities without a figure ("-") count as zero, as in 2014.
-            table = pd.read_excel(src.path("overnight_stays_table"), header=2).dropna(subset="GKZ").set_index("GKZ")
-            nights = pd.to_numeric(table[study["overnight_stays_year"]], errors="coerce")
-            stays["Naechtigun"] = stays["GKZ"].map(nights)
-        stays["overnight_stays"] = stays["Naechtigun"].fillna(0) / 1000
+        table = pd.read_excel(src.path("overnight_stays_table"), header=2).dropna(subset="GKZ").set_index("GKZ")
+        nights = pd.to_numeric(table[study["overnight_stays_year"]], errors="coerce")
+        stays["overnight_stays"] = stays["GKZ"].map(nights).fillna(0) / 1000
         _burn(atlas, stays, layer, column="overnight_stays")
     elif layer.startswith(("habitat_", "connectivity_")):
         with rxr.open_rasterio(src.path(layer), masked=True) as raster:
@@ -360,8 +359,9 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
         _burn(atlas, birdlife.loc[birdlife["Typ"] == BIRDLIFE_TYPES[layer]], layer)
         # BirdLife exempted the wind power zones of 2014 from its assessment and from the restrictions of the zones
         # around them (report, p. 19). Cells there are 0, also where they touch a BirdLife zone (owner decision 2026-12-13).
-        settled = centre_inside(birdlife.loc[birdlife["Typ"] == BIRDLIFE_NOT_ASSESSED], data["elevation"])
-        _stage(atlas, atlas.landscape.data[layer].where(~settled, 0), layer)
+        settled = birdlife.loc[birdlife["Typ"] == BIRDLIFE_NOT_ASSESSED]
+        if len(settled):  # only in the zoning of 2024
+            _stage(atlas, atlas.landscape.data[layer].where(~centre_inside(settled, data["elevation"]), 0), layer)
     elif layer == "airports_buff":
         _burn(atlas, _airports(atlas, src, study), layer)
     elif layer == "restricted_military_areas":
@@ -386,7 +386,16 @@ def distance_targets(atlas: cleo.Atlas, target: str, src: Sources, study: dict) 
         return _municipal_zoning(src, OTHER_BUILDING)
     if target == "greenland_zonings":
         return _municipal_zoning(src, GREENLAND)
+    if target == "national_border":
+        return national_border(src.vector("austria"), atlas.landscape.data["elevation"])
     raise KeyError(f"No targets for distance {target!r}")
+
+
+def national_border(austria: gpd.GeoDataFrame, grid: xr.DataArray) -> gpd.GeoDataFrame:
+    """The area outside Austria, around the grid. The buffer closes hairline gaps between the municipalities."""
+    x, y = grid["x"], grid["y"]
+    around = box(float(x.min()), float(y.min()), float(x.max()), float(y.max())).buffer(2 * DISTANCE_MARGIN_M)
+    return gpd.GeoDataFrame(geometry=[around.difference(austria.buffer(1).union_all())], crs=austria.crs)
 
 
 def distance_km(targets: gpd.GeoDataFrame, grid: xr.DataArray, margin_m: float = DISTANCE_MARGIN_M) -> xr.DataArray:
