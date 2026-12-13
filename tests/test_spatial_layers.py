@@ -39,7 +39,7 @@ def test_national_border_is_the_edge_of_the_country_without_gaps_inside():
 
 def test_both_decisions_offer_the_same_variables():
     old, new = STUDIES["lower_austria_wind_2014"], STUDIES["lower_austria_wind_2024"]
-    only_2024 = {"vineyards", "connectivity_red_deer", "distance_sensitive_building_land", "habitat_forest"}
+    only_2024 = {"military_low_flight_routes", "connectivity_red_deer", "distance_sensitive_building_land", "habitat_forest"}
     assert set(new["binary"] + new["continuous"]) - set(old["binary"] + old["continuous"]) == only_2024
     assert set(old["binary"] + old["continuous"]) < set(new["binary"] + new["continuous"])
 

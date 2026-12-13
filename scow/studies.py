@@ -64,6 +64,7 @@ BINARY = (
     "preservation",
     "protected_areas",
     "restricted_military_areas",
+    "vineyards",
     "water_bodies",
 )
 CONTINUOUS = (
@@ -73,6 +74,7 @@ CONTINUOUS = (
     "distance_buildings_in_greenland",
     "distance_existing_turbines",
     "distance_greenland_zonings",
+    "distance_homes_outside_building_land",
     "distance_national_border",
     "distance_other_building_land",
     "distance_power_lines",
@@ -98,6 +100,8 @@ B24 = dict(
     leg=_BUNDLE_2024 + "06_legacy_review/",
 )
 MOORS = B24["env"] + "moorinventar_at_v1-1_2025.zip/MoorinventarAT.gpkg#MoorinventarAT_v1"
+VINEYARDS = B24["env"] + "noe_weinbau_fluren_epsg31259.zip"  # state 2026-03, no earlier one is available
+ADDRESS_REGISTER = SITE + "gwr/GEBAEUDE.csv"  # BEV, buildings of Austria with their type, state 2022-04-03
 AUSTRIA = SITE + "vgd/VGD_0.shp"  # BEV, cadastral municipalities of Austria
 
 SOURCES_2014 = dict(
@@ -119,10 +123,12 @@ SOURCES_2014 = dict(
     roads=SITE + "gip/gip_network_ogd.gpkg#EDGE_OGD",
     buildings_in_greenland=SITE + "landuse/Erhaltenswerte_gebaeude.shp",  # GAP: state 2023-11
     municipal_zoning=SITE + "landuse/Widmungen_noe.shp",  # GAP: state 2023-12
+    address_register=ADDRESS_REGISTER,  # GAP: state 2022
+    vineyards=VINEYARDS,  # GAP: state 2026
     # The register lacks turbines dismantled since; the table of IG Windkraft retrieved in 2023-12 has many of them.
     existing_turbines_register=B24["set"] + "noe_windkraftanlagen_verfahrensdaten_2026-10.zip",
     existing_turbines_igw=SITE + "AT_turbines/igwturbines.csv",
-    # Zones of the BirdLife study of 2013-11-11, read from its maps. Derivation: make_layers.py in the same folder.
+    # Zones of the BirdLife study of 2013-11-11, read from its maps, without the bird reserves. Derivation: make_layers.py in the same folder.
     birdlife=NOE_2014 + "birdlife_zoning_2013.gpkg",
     overnight_stays=B24["env"] + "noe_gemeinden_gkz.gpkg",
     overnight_stays_table=B24["env"] + "noe_uebernachtungen_gemeinden_2012-2025.xlsx",
@@ -205,8 +211,8 @@ STUDIES = {
                 for layer in ("NP", "BP", "ESG_FFH", "ESG_VSR", "NSG", "LSG", "GLT", "NAP", "S", "RAMSAR", "NDKM")
             )
             + (MOORS,),
-            # State 2026-03. A 2024 state is not available.
-            vineyards=B24["env"] + "noe_weinbau_fluren_epsg31259.zip",
+            vineyards=VINEYARDS,
+            address_register=ADDRESS_REGISTER,
             alps_convention=B24["leg"] + "alpine_convention_perimeter.zip",
             clc=B24["env"] + "CLC_2018_AT_clip.zip",
             airspace=SITE + "airspace/20231228LuftraumAT.kml",
@@ -226,6 +232,8 @@ STUDIES = {
             overnight_stays=B24["env"] + "noe_gemeinden_gkz.gpkg",
             overnight_stays_table=B24["env"] + "noe_uebernachtungen_gemeinden_2012-2025.xlsx",
             austria=AUSTRIA,
+            # Austro Control, 24 areas, in force in this form since 2022. Offered since 2026-12-13 (owner decision).
+            military_low_flight_routes=".local/austro_control/military_low_flight_routes_2026-12-13.geojson",
             # Connectivity of red deer habitat (ConEn), cell average. Offered since 2026-12-13 (owner decision).
             connectivity_red_deer=B24["env"] + "conen_connectivity_red_deer_100m.tif",
             # Location of forest habitats, over several species (ConEn). Offered since 2026-12-13 (owner decision).
@@ -238,10 +246,9 @@ STUDIES = {
         ),
         # Owner decisions 2026-12-12:
         # - overnight_stays uses 2023, the last full year before the decision;
-        # - the distance to special building land with higher protection is added;
-        # - vineyards are added: the methods report names them as a new conflict criterion.
+        # - the distance to special building land with higher protection is added.
         # Owner decisions 2026-12-13: the average connectivity of red deer habitat and the forest habitats are added.
-        binary=BINARY + ("vineyards",),
+        binary=BINARY + ("military_low_flight_routes",),
         continuous=CONTINUOUS + ("connectivity_red_deer", "distance_sensitive_building_land", "habitat_forest"),
         # Further candidates from VARIABLE_INVENTORY.md, not in the first model. The data is in the bundle.
         candidates=dict(

@@ -50,12 +50,14 @@ MAJOR_ROADS = ("A", "S", "B", "L")
 RESIDENTIAL = ("Bauland Wohn- oder Mischnutzung", "Bauland Wohn- oder Mischnutzung nachhaltig")
 OTHER_BUILDING = ("Bauland Betriebsnutzung", "Bauland-Sondergebiet", "Bauland-Kerngebiet Handelseinrichtungen")
 GREENLAND = ("Grünland-Campingplatz", "Grünland-Kleingarten", "Grünland-land- und forstwirtschaftliche Hofstelle")
+RESIDENTIAL_BUILDINGS = ("01", "02", "03")  # types in the address register: one home, several homes, residential communities
 # Buffer distances by ICAO code: Vöslau, Wr. Neustadt/West MIL, Wr. Neustadt/Ost, Wien-Schwechat, Tulln MIL.
 AIRPORT_BUFFERS_M = {"LOAV": 2500, "LOXN": 5000, "LOAN": 5000, "LOWW": 6250, "LOXT": 5000}
 LEAF_TYPE_CODES = {"broadleaved": (1,), "coniferous": (2,)}  # HRL forest; a study can name its own
 LEAF_TYPE_NO_DATA = 254  # and above: unclassified or outside, in HRL forest and CLCplus
 # Weinviertel and Industrieviertel by district, the first three digits of the municipality code (GKZ).
 WEIN_INDUSTRIEVIERTEL = (308, 310, 312, 316) + (304, 306, 307, 317, 318, 323)
+LOW_FLIGHT_BUFFER_M = 90  # rotor radius, the buffer of the planners (methods report 2024, p. 8)
 BIRDLIFE_TYPES = {"birdlife_exclusion": "AZ", "birdlife_precaution": "VZ"}
 BIRDLIFE_NOT_ASSESSED = "SekROP2014"  # the wind power zones of 2014
 
@@ -234,6 +236,22 @@ def _existing_turbines(atlas: cleo.Atlas, src: Sources, study: dict) -> gpd.GeoD
     return pd.concat([register[["geometry"]], igw[["geometry"]]], ignore_index=True)
 
 
+def _homes_outside_building_land(src: Sources) -> gpd.GeoDataFrame:
+    """Residential buildings in Lower Austria that stand outside building land, for example farmhouses."""
+    register = pd.read_csv(src.path("address_register"), sep=";", dtype=str, encoding="utf-8-sig")
+    register = register.loc[register["EIGENSCHAFT"].isin(RESIDENTIAL_BUILDINGS)]
+    homes = [
+        gpd.GeoDataFrame(geometry=gpd.points_from_xy(g["RW"].astype(float), g["HW"].astype(float)), crs=int(epsg)).to_crs(src.crs)
+        for epsg, g in register.groupby("EPSG")
+    ]
+    homes = pd.concat(homes, ignore_index=True)
+    # Building land is known only for Lower Austria.
+    homes = homes.loc[homes.index.isin(homes.sjoin(src.vector("overnight_stays")[["geometry"]], predicate="within").index)]
+    zoning = src.vector("municipal_zoning", encoding="utf-8")
+    building_land = zoning.loc[zoning["WIDMUNG"].str.startswith("Bauland"), ["geometry"]]
+    return homes.loc[~homes.index.isin(homes.sjoin(building_land, predicate="within").index)]
+
+
 def _municipal_zoning(src: Sources, categories: tuple[str, ...]) -> gpd.GeoDataFrame:
     zoning = src.vector("municipal_zoning", encoding="utf-8")
     return zoning.loc[zoning["WIDMUNG"].str.contains("|".join(categories), na=False)]
@@ -343,6 +361,10 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
         "vineyards",
     ):
         _burn(atlas, src.vector(layer), layer)
+    elif layer == "military_low_flight_routes":
+        routes = src.vector(layer)
+        routes["geometry"] = routes.buffer(LOW_FLIGHT_BUFFER_M)
+        _burn(atlas, routes, layer)
     elif layer == "overnight_stays":
         # In thousands. Not clipped: clipping reorders the municipalities and changes shared border cells.
         # The first column of a year is the total. Municipalities without a figure ("-") count as zero.
@@ -386,6 +408,8 @@ def distance_targets(atlas: cleo.Atlas, target: str, src: Sources, study: dict) 
         return _municipal_zoning(src, OTHER_BUILDING)
     if target == "greenland_zonings":
         return _municipal_zoning(src, GREENLAND)
+    if target == "homes_outside_building_land":
+        return _homes_outside_building_land(src)
     if target == "national_border":
         return national_border(src.vector("austria"), atlas.landscape.data["elevation"])
     raise KeyError(f"No targets for distance {target!r}")
