@@ -52,6 +52,7 @@ GREENLAND = ("Grünland-Campingplatz", "Grünland-Kleingarten", "Grünland-land-
 # Buffer distances by ICAO code: Vöslau, Wr. Neustadt/West MIL, Wr. Neustadt/Ost, Wien-Schwechat, Tulln MIL.
 AIRPORT_BUFFERS_M = {"LOAV": 2500, "LOXN": 5000, "LOAN": 5000, "LOWW": 6250, "LOXT": 5000}
 BIRDLIFE_TYPES = {"birdlife_exclusion": "AZ", "birdlife_precaution": "VZ"}
+BIRDLIFE_NOT_ASSESSED = "SekROP2014"  # the wind power zones of 2014
 
 
 @contextmanager
@@ -150,6 +151,12 @@ def _burn(atlas: cleo.Atlas, frame: gpd.GeoDataFrame, name: str, column: str | N
     if frame.empty:
         raise ValueError(f"No features selected for layer {name!r}")
     atlas.landscape.rasterize(frame, name=name, column=column, all_touched=touch, if_exists="replace").materialize()
+
+
+def centre_inside(frame: gpd.GeoDataFrame, grid: xr.DataArray) -> xr.DataArray:
+    """True for cells whose centre lies in a feature of ``frame``."""
+    mask = rasterio.features.geometry_mask(frame.geometry, grid.shape, grid.rio.transform(), invert=True)
+    return xr.DataArray(mask, coords={"y": grid["y"], "x": grid["x"]}, dims=("y", "x"))
 
 
 def _clip(atlas: cleo.Atlas, frame: gpd.GeoDataFrame, study: dict) -> gpd.GeoDataFrame:
@@ -346,6 +353,10 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
     elif layer in BIRDLIFE_TYPES:
         birdlife = src.vector("birdlife")
         _burn(atlas, birdlife.loc[birdlife["Typ"] == BIRDLIFE_TYPES[layer]], layer)
+        # BirdLife exempted the wind power zones of 2014 from its assessment and from the restrictions of the zones
+        # around them (report, p. 19). Cells there are 0, also where they touch a BirdLife zone (owner decision 2026-12-13).
+        settled = centre_inside(birdlife.loc[birdlife["Typ"] == BIRDLIFE_NOT_ASSESSED], data["elevation"])
+        _stage(atlas, atlas.landscape.data[layer].where(~settled, 0), layer)
     elif layer == "airports_buff":
         _burn(atlas, _airports(atlas, src, study), layer)
     elif layer == "restricted_military_areas":

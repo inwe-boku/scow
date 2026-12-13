@@ -5,9 +5,9 @@ import numpy as np
 import pytest
 import xarray as xr
 import yaml
-from shapely.geometry import Point
+from shapely.geometry import Point, box
 
-from scow.spatial import distance_km
+from scow.spatial import centre_inside, distance_km
 from scow.studies import STUDIES
 
 REPO = Path(__file__).resolve().parents[1]
@@ -20,6 +20,13 @@ def test_distance_counts_targets_outside_the_grid():
     distance = distance_km(targets, grid, margin_m=1000)
     assert distance.values[1] == pytest.approx([0.4, 0.6, 0.8, 1.0])
     assert distance.values[0, 0] == pytest.approx(np.hypot(0.4, 0.2))
+
+
+def test_centre_inside_ignores_cells_that_are_only_touched():
+    grid = xr.DataArray(np.zeros((2, 3)), coords={"y": [300.0, 100.0], "x": [100.0, 300.0, 500.0]}, dims=("y", "x"))
+    # Covers the middle cell of the upper row and touches its neighbours.
+    frame = gpd.GeoDataFrame(geometry=[box(150, 180, 450, 400)], crs="EPSG:31287")
+    assert centre_inside(frame, grid).values.tolist() == [[False, True, False], [False, False, False]]
 
 
 def test_v150_curve_is_the_4200_kw_mode():
