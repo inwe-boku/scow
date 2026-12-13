@@ -1,0 +1,35 @@
+from pathlib import Path
+
+import geopandas as gpd
+import numpy as np
+import pytest
+import xarray as xr
+import yaml
+from shapely.geometry import Point
+
+from scow.spatial import distance_km
+from scow.studies import STUDIES
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def test_distance_counts_targets_outside_the_grid():
+    grid = xr.DataArray(np.zeros((3, 4)), coords={"y": [500.0, 300.0, 100.0], "x": [100.0, 300.0, 500.0, 700.0]}, dims=("y", "x"))
+    # The centre of a cell two columns west of the grid, in the middle row.
+    targets = gpd.GeoDataFrame(geometry=[Point(-300, 300)], crs="EPSG:31287")
+    distance = distance_km(targets, grid, margin_m=1000)
+    assert distance.values[1] == pytest.approx([0.4, 0.6, 0.8, 1.0])
+    assert distance.values[0, 0] == pytest.approx(np.hypot(0.4, 0.2))
+
+
+def test_v150_curve_is_the_4200_kw_mode():
+    turbine = yaml.safe_load((REPO / "resources" / "Vestas.V150.4200.yml").read_text())
+    kw = dict(zip(turbine["V"], np.array(turbine["cf"]) * turbine["capacity"]))
+    assert [round(kw[v]) for v in (3, 7, 10, 13, 24.5, 25)] == [81, 1711, 4047, 4200, 1570, 0]
+
+
+def test_yield_sensitivities_change_only_the_yield():
+    base = STUDIES["lower_austria_wind_2024"]
+    for label in ("yield_288", "yield_360"):
+        study = STUDIES[f"lower_austria_wind_2024_{label}"]
+        assert {key for key in study if study[key] != base[key]} == {"loss_factor", "output_key"}

@@ -8,6 +8,7 @@ explicit function per term family. Each study has its own atlas under
 from __future__ import annotations
 
 import json
+import shutil
 import time
 import warnings
 from contextlib import contextmanager
@@ -18,16 +19,21 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pyogrio
+import rasterio.features
 import rioxarray as rxr
 import xarray as xr
 import zarr
 from cleo.unification import Unifier
 from rasterio.enums import Resampling
+from scipy.ndimage import distance_transform_edt
 
 from scow.studies import STUDIES
 
-# Rasterisation counts every cell a feature touches, as in the 2014 study (except the Alpine Convention and pastures).
+# Rasterisation counts every cell a feature touches, as in the 2014 study. Exceptions, which count cell centres only:
+# the Alpine Convention, pastures and, since 2026-12-13, the zoning.
 TOUCH = True
+# Distances count targets up to this far outside the study grid.
+DISTANCE_MARGIN_M = 50_000
 DEM_STRIP_ROWS = 50
 
 # Filters carried over unchanged from the 2014 recipe.
@@ -74,8 +80,8 @@ def term_columns(study: dict) -> list[str]:
 
 
 def base_layers(study: dict) -> list[str]:
-    """Layers to build: the term columns without the ``distance_`` prefix, except min_lcoe."""
-    return [column.removeprefix("distance_") for column in term_columns(study) if column != "min_lcoe"]
+    """Layers to build from one source each: the term columns except min_lcoe and the distances."""
+    return [column for column in term_columns(study) if column != "min_lcoe" and not column.startswith("distance_")]
 
 
 class Sources:
@@ -176,6 +182,14 @@ def _dem_to_grid(source: str, grid: xr.DataArray, transform=None) -> xr.DataArra
     return xr.concat(strips, dim="y")
 
 
+def _cell_average(raster: xr.DataArray, grid: xr.DataArray, crs: str) -> xr.DataArray:
+    """Reproject ``raster`` to ``grid`` and average the values within each cell."""
+    average = raster.rio.reproject_match(grid.rio.write_crs(crs), resampling=Resampling.average)
+    average = average.assign_coords(x=grid["x"], y=grid["y"])
+    average.attrs["units"] = "1"
+    return average
+
+
 def _airports(atlas: cleo.Atlas, src: Sources, study: dict) -> gpd.GeoDataFrame:
     clc = src.vector("clc")
     clc = clc.loc[clc["CODE_18"].astype(int) == 124]
@@ -195,7 +209,14 @@ def _existing_turbines(atlas: cleo.Atlas, src: Sources, study: dict) -> gpd.GeoD
     cutoff = study["existing_turbines_before"]
     if "existing_turbines_register" in study["sources"]:
         register = src.vector("existing_turbines_register")
-        return register.loc[register["DAT_BESCH"].dt.year < cutoff]
+        register = register.loc[register["DAT_BESCH"].dt.year < cutoff]
+        # The register ends at the state border. Turbines in the rest of Austria: IG Windkraft, commissioned before the cutoff.
+        igw = pd.read_csv(src.path("existing_turbines_elsewhere"), sep=";").dropna(subset=["lon", "lat"])
+        igw = igw.loc[igw["Jahr"] < cutoff]
+        igw = gpd.GeoDataFrame(igw, geometry=gpd.points_from_xy(igw["lon"], igw["lat"]), crs="EPSG:4326").to_crs(atlas.crs)
+        # The municipal boundaries are exact; the NUTS boundary is generalised and misplaces turbines near the border.
+        elsewhere = igw.loc[~igw.within(src.vector("overnight_stays").union_all())]
+        return pd.concat([register[["geometry"]], elsewhere[["geometry"]]], ignore_index=True)
     # 2014 recipe: BEV turbine points, commissioning year from IG Windkraft (else BEV creation date).
     bev = src.vector("existing_turbines_bev")
     bev = bev.loc[bev["F_CODE"] == 2202]
@@ -222,10 +243,11 @@ NUTS_FILES = tuple(f"NUTS_RG_03M_2021_4326.{ext}" for ext in ("shp", "shx", "dbf
 
 
 def prepare_atlas_inputs(atlas_dir: Path, study: dict, repo_root: Path) -> None:
-    """Link the shared cleo inputs into the study's atlas.
+    """Link the shared cleo inputs into the study's atlas and copy the study's turbines.
 
     Only the expected input files are linked, one by one, into real directories. cleo then writes its
-    caches into the atlas and never into the shared folders.
+    caches into the atlas and never into the shared folders. The turbine files of this repository take
+    precedence over the ones packaged with cleo.
     """
     raw = atlas_dir / "data" / "raw" / "AUT"
     gwa = [repo_root / study["gwa_raw"] / name for name in GWA_FILES]
@@ -245,6 +267,9 @@ def prepare_atlas_inputs(atlas_dir: Path, study: dict, repo_root: Path) -> None:
         for file in files:
             if not (target / file.name).exists():
                 (target / file.name).symlink_to(file)
+    (atlas_dir / "resources").mkdir(exist_ok=True)
+    for turbine in study["turbines"]:
+        shutil.copyfile(repo_root / "resources" / f"{turbine}.yml", atlas_dir / "resources" / f"{turbine}.yml")
 
 
 def interpolate_dem_to_wind_grid(atlas: cleo.Atlas, source: str) -> None:
@@ -263,7 +288,10 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
     """Build one base layer. There is one explicit branch per term family."""
     data = atlas.landscape.data
     if layer == "zoning":
-        _burn(atlas, src.vector("zoning"), layer)
+        zones = src.vector("zoning")
+        if gap := study.get("zoning_gap_m"):
+            zones = gpd.GeoDataFrame(geometry=[zones.union_all().buffer(gap).buffer(-gap)], crs=zones.crs)
+        _burn(atlas, zones, layer, touch=False)
     elif layer == "elevation":
         pass  # Canonical cleo layer, built from the study DEM by interpolate_dem_to_wind_grid.
     elif layer == "slope":
@@ -276,12 +304,13 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
         tcd.attrs["units"] = "%"
         _stage(atlas, tcd, layer)
     elif layer in ("broadleaved", "coniferous"):
+        # Share of the cell covered by this forest type. The 20 m source has 0 = no forest, 1, 2 and 255 = no data.
         dlt = src.raster("leaf_type", like=data["elevation"])
-        dlt = dlt.where(dlt != 255).rio.write_crs(atlas.crs).interp_like(data["elevation"])
         code = 1 if layer == "broadleaved" else 2
-        leaf = xr.where(dlt == code, 1.0, 0.0).where(data["valid_mask"])
-        leaf.attrs["units"] = "1"
-        _stage(atlas, leaf, layer)
+        leaf = (dlt == code).astype("float32").where(dlt.notnull() & (dlt != 255))
+        # With NaN declared as no data, cells at the edge of the source use the pixels that exist.
+        leaf = leaf.rio.write_crs(atlas.crs).rio.write_nodata(np.nan)
+        _stage(atlas, _cell_average(leaf, data["elevation"], atlas.crs), layer)
     elif layer == "pastures":
         clc = src.vector("clc")
         _burn(atlas, clc.loc[clc["CODE_18"].astype(int) == 231], layer, touch=False)  # as in the 2014 study
@@ -297,8 +326,6 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
         "preservation",
         "protected_areas",
         "vineyards",
-        "buildings_in_greenland",
-        "sensitive_building_land",
     ):
         _burn(atlas, src.vector(layer), layer)
     elif layer == "important_bird_areas":
@@ -314,12 +341,8 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
         stays["overnight_stays"] = stays["Naechtigun"].fillna(0) / 1000
         _burn(atlas, stays, layer, column="overnight_stays")
     elif layer.startswith(("habitat_", "connectivity_")):
-        grid = data["elevation"].rio.write_crs(atlas.crs)
         with rxr.open_rasterio(src.path(layer), masked=True) as raster:
-            habitat = raster.squeeze(drop=True).rio.reproject_match(grid, resampling=Resampling.average)
-        habitat = habitat.assign_coords(x=grid["x"], y=grid["y"])
-        habitat.attrs["units"] = "1"
-        _stage(atlas, habitat, layer)
+            _stage(atlas, _cell_average(raster.squeeze(drop=True), data["elevation"], atlas.crs), layer)
     elif layer in BIRDLIFE_TYPES:
         birdlife = src.vector("birdlife")
         _burn(atlas, birdlife.loc[birdlife["Typ"] == BIRDLIFE_TYPES[layer]], layer)
@@ -328,21 +351,44 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
     elif layer == "restricted_military_areas":
         areas = gpd.read_file(src.path("airspace"), driver="LIBKML", layer="Restricted areas military (R)")
         _burn(atlas, areas.to_crs(atlas.crs), layer)
-    elif layer == "power_lines":
-        _burn(atlas, _clip(atlas, src.vector(layer), study), layer)
-    elif layer == "roads":
-        where = "EDGECAT IN ({})".format(", ".join(f"'{c}'" for c in MAJOR_ROADS))
-        _burn(atlas, src.vector("roads", where=where, columns=["EDGECAT"]), layer)
-    elif layer == "existing_turbines":
-        _burn(atlas, _existing_turbines(atlas, src, study), layer)
-    elif layer == "residential_buildings":
-        _burn(atlas, _municipal_zoning(src, RESIDENTIAL), layer)
-    elif layer == "other_building_land":
-        _burn(atlas, _municipal_zoning(src, OTHER_BUILDING), layer)
-    elif layer == "greenland_zonings":
-        _burn(atlas, _municipal_zoning(src, GREENLAND), layer)
     else:
         raise KeyError(f"No build rule for layer {layer!r}")
+
+
+def distance_targets(atlas: cleo.Atlas, target: str, src: Sources, study: dict) -> gpd.GeoDataFrame:
+    """Features to measure the distance to. Features outside the study region count where the source has them."""
+    if target in ("power_lines", "buildings_in_greenland", "sensitive_building_land"):
+        return src.vector(target)
+    if target == "roads":
+        where = "EDGECAT IN ({})".format(", ".join(f"'{c}'" for c in MAJOR_ROADS))
+        return src.vector("roads", where=where, columns=["EDGECAT"])
+    if target == "existing_turbines":
+        return _existing_turbines(atlas, src, study)
+    if target == "residential_buildings":
+        return _municipal_zoning(src, RESIDENTIAL)
+    if target == "other_building_land":
+        return _municipal_zoning(src, OTHER_BUILDING)
+    if target == "greenland_zonings":
+        return _municipal_zoning(src, GREENLAND)
+    raise KeyError(f"No targets for distance {target!r}")
+
+
+def distance_km(targets: gpd.GeoDataFrame, grid: xr.DataArray, margin_m: float = DISTANCE_MARGIN_M) -> xr.DataArray:
+    """Distance from each cell centre to the nearest cell with a target, in km.
+
+    Targets are burned on the study grid extended by ``margin_m`` on all sides. Within the region this is the
+    distance cleo computes; cleo itself ignores targets outside the region.
+    """
+    x, y = grid["x"].values, grid["y"].values
+    dx, dy = float(x[1] - x[0]), float(y[1] - y[0])
+    pad_x, pad_y = int(np.ceil(margin_m / abs(dx))), int(np.ceil(margin_m / abs(dy)))
+    transform = rasterio.Affine(dx, 0, x[0] - (pad_x + 0.5) * dx, 0, dy, y[0] - (pad_y + 0.5) * dy)
+    shape = (y.size + 2 * pad_y, x.size + 2 * pad_x)
+    burned = rasterio.features.rasterize(targets.geometry, out_shape=shape, transform=transform, all_touched=TOUCH)
+    if not burned.any():
+        raise ValueError("No distance targets on the extended grid")
+    distance = distance_transform_edt(burned == 0, sampling=(abs(dy), abs(dx)))[pad_y:-pad_y, pad_x:-pad_x]
+    return xr.DataArray(distance / 1000, coords={"y": grid["y"], "x": grid["x"]}, dims=("y", "x"), attrs={"units": "km"})
 
 
 def set_turbine_costs(store: Path, costs: dict[str, float]) -> None:
@@ -403,12 +449,9 @@ def prepare_spatial_data(study_id: str, repo_root: Path) -> Path:
 
     distances = [column.removeprefix("distance_") for column in term_columns(study) if column.startswith("distance_")]
     with timed_step("compute distances"):
-        atlas.landscape.compute("distance", source=distances, if_exists="replace").materialize()
-        for layer in distances:
-            name = f"distance_{layer}"
-            attrs = atlas.landscape.data[name].attrs
-            if (attrs.get("units") or attrs.get("unit")) != "km":
-                _stage(atlas, atlas.landscape.convert_units(name, "km"), name)
+        for target in distances:
+            distance = distance_km(distance_targets(atlas, target, src, study), atlas.landscape.data["elevation"])
+            _stage(atlas, distance.where(atlas.landscape.data["valid_mask"]), f"distance_{target}")
 
     with timed_step("compute min_lcoe"):
         # GWA boundary cells have no wind data and give NaN; they are dropped with the design matrix.

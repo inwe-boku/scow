@@ -54,8 +54,6 @@ WIND = dict(
 BINARY_2014 = (
     "airports_buff",
     "alps_convention",
-    "broadleaved",
-    "coniferous",
     "important_bird_areas",
     "protected_areas:important_bird_areas",
     "pastures",
@@ -65,6 +63,9 @@ BINARY_2014 = (
     "water_bodies",
 )
 CONTINUOUS_2014 = (
+    # Shares of the cell, not yes/no, since 2026-12-13 (owner decision).
+    "broadleaved",
+    "coniferous",
     "distance_buildings_in_greenland",
     "distance_existing_turbines",
     "distance_greenland_zonings",
@@ -117,11 +118,16 @@ B24 = dict(
 FOREST_2015_ZIP = B24["leg"] + "2_FOR_HRL_forest_2015.zip/2015/"
 UBA_2024 = B24["env"] + "naturschutzgebiete_2024.zip/SG_AT_2024_v_April.gpkg"
 
+# The file of the 2014 zones consists of about 23,000 separate dots. They are joined by widening them by this distance
+# and narrowing the result again; the zones then cover 278 km². 60 to 100 m gives 273 to 281 km².
+ZONING_GAP_2014_M = 80
+
 STUDIES = {
     "lower_austria_wind_2014": dict(
         **WIND,
         legal_reference="LGBl. 8001/1-0",
         data_root="data/site",
+        zoning_gap_m=ZONING_GAP_2014_M,
         output_key="2014",
         turbines=TURBINES_2014,
         existing_turbines_before=2015,
@@ -134,6 +140,7 @@ STUDIES = {
         **WIND,
         legal_reference="LGBl. 8001/1-0",
         data_root="data/site",
+        zoning_gap_m=ZONING_GAP_2014_M,
         output_key="modern",
         turbines=TURBINES_MODERN,
         existing_turbines_before=2015,
@@ -144,6 +151,8 @@ STUDIES = {
     "lower_austria_wind_2024": WIND
     | dict(
         legal_reference="LGBl. 47/2024",
+        # Owner decision 2026-12-13: the yield is 33 % below the modelled gross yield. Derivation: STUDIES.md, section 8.
+        loss_factor=0.67,
         data_root=".local/zoning_data/noe_wind_2024",
         output_key="lower_austria_wind_2024",
         # Confirmed by the owner (2026-12-12).
@@ -194,6 +203,7 @@ STUDIES = {
             sensitive_building_land=B24["set"] + "BS_20201231_Selektion.shp.zip",
             # Owner decision 2026-12-12: NÖ procedure register, DAT_BESCH < 2024 (866 sites).
             existing_turbines_register=B24["set"] + "noe_windkraftanlagen_verfahrensdaten_2026-10.zip",
+            existing_turbines_elsewhere=B24["set"] + "igwindkraft_turbines_2026-12-12.csv",
             birdlife=B24["orn"] + "Birdlife_Zonierung_Wind_NOE_2024.zip",
             # Municipal boundaries from the 2014 study (all 573 codes match) with the figures of the state.
             overnight_stays=B24["env"] + "noe_gemeinden_gkz.gpkg",
@@ -218,8 +228,6 @@ STUDIES = {
             "alps_convention",
             "birdlife_exclusion",
             "birdlife_precaution",
-            "broadleaved",
-            "coniferous",
             "pastures",
             "preservation",
             "protected_areas",
@@ -240,3 +248,10 @@ STUDIES = {
         ),
     ),
 }
+
+# Sensitivity of the 2024 study to the yield: 28.8 % (value of the 2014 study) and 36 % below the gross yield.
+for _label, _loss_factor in (("yield_288", 0.71197), ("yield_360", 0.64)):
+    _study = STUDIES["lower_austria_wind_2024"]
+    STUDIES[f"lower_austria_wind_2024_{_label}"] = _study | dict(
+        output_key=f"{_study['output_key']}_{_label}", loss_factor=_loss_factor
+    )
