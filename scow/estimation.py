@@ -519,7 +519,7 @@ def _write_estimates_report(
     latex_coeffs = coeffs_to_latex(full_coefs, parsimonious_coeffs, 5)
     latex_stats = stats_to_latex(full_stats, parsimonious_stats)
     outpath = latex_estimates_path(spec.artifact_key, output_label=spec.output_label)
-    outpath.write_text(latex_coeffs + "\n\\midrule\n" + latex_stats)
+    outpath.write_text(latex_coeffs + "\\\\\n\\midrule\n" + latex_stats)
     return outpath
 
 
