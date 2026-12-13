@@ -51,6 +51,7 @@ OTHER_BUILDING = ("Bauland Betriebsnutzung", "Bauland-Sondergebiet", "Bauland-Ke
 GREENLAND = ("Grünland-Campingplatz", "Grünland-Kleingarten", "Grünland-land- und forstwirtschaftliche Hofstelle")
 # Buffer distances by ICAO code: Vöslau, Wr. Neustadt/West MIL, Wr. Neustadt/Ost, Wien-Schwechat, Tulln MIL.
 AIRPORT_BUFFERS_M = {"LOAV": 2500, "LOXN": 5000, "LOAN": 5000, "LOWW": 6250, "LOXT": 5000}
+LEAF_TYPE_CODES = {"broadleaved": (1,), "coniferous": (2,)}  # HRL forest 2015; a study can name its own
 BIRDLIFE_TYPES = {"birdlife_exclusion": "AZ", "birdlife_precaution": "VZ"}
 BIRDLIFE_NOT_ASSESSED = "SekROP2014"  # the wind power zones of 2014
 
@@ -127,8 +128,9 @@ class Sources:
         return pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0]
 
     def raster(self, key: str, like: xr.DataArray) -> xr.DataArray:
-        """Open a raster, limited to the part around ``like``."""
-        return _window(rxr.open_rasterio(self.path(key), masked=True).squeeze(), like)
+        """Open a raster, limited to the part around ``like`` if it has the CRS of the study."""
+        raster = rxr.open_rasterio(self.path(key), masked=True).squeeze()
+        return _window(raster, like) if raster.rio.crs == self.crs else raster
 
 
 def _window(raster: xr.DataArray, like: xr.DataArray, margin_m: float = 1000) -> xr.DataArray:
@@ -311,12 +313,12 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
         tcd.attrs["units"] = "%"
         _stage(atlas, tcd, layer)
     elif layer in ("broadleaved", "coniferous"):
-        # Share of the cell covered by this forest type. The 20 m source has 0 = no forest, 1, 2 and 255 = no data.
+        # Share of the cell covered by this type of tree. 255 = no data.
         dlt = src.raster("leaf_type", like=data["elevation"])
-        code = 1 if layer == "broadleaved" else 2
-        leaf = (dlt == code).astype("float32").where(dlt.notnull() & (dlt != 255))
+        codes = study.get("leaf_type_codes", LEAF_TYPE_CODES)[layer]
+        leaf = dlt.isin(codes).astype("float32").where(dlt.notnull() & (dlt != 255))
         # With NaN declared as no data, cells at the edge of the source use the pixels that exist.
-        leaf = leaf.rio.write_crs(atlas.crs).rio.write_nodata(np.nan)
+        leaf = leaf.rio.write_crs(dlt.rio.crs).rio.write_nodata(np.nan)
         _stage(atlas, _cell_average(leaf, data["elevation"], atlas.crs), layer)
     elif layer == "pastures":
         clc = src.vector("clc")

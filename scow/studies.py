@@ -112,7 +112,6 @@ B24 = dict(
     orn="05_ornithology/",
     leg="06_legacy_review/",
 )
-FOREST_2015_ZIP = B24["leg"] + "2_FOR_HRL_forest_2015.zip/2015/"
 UBA_2024 = B24["env"] + "naturschutzgebiete_2024.zip/SG_AT_2024_v_April.gpkg"
 
 # The file of the 2014 zones consists of about 23,000 separate dots. They are joined by widening them by this distance
@@ -174,12 +173,13 @@ STUDIES = {
             "Vestas.V162.6200": 1500.0,
         },
         overnight_stays_year=2023,
+        leaf_type_codes=dict(broadleaved=(3, 4), coniferous=(2,)),
         sources=dict(
             # Owner decision 2026-12-12: the full 2024 zoning (P20) counts as chosen.
             zoning=B24["obs"] + "wind_zones_2024_epsg31259.zip",
             elevation=B24["res"] + "ogd-10m-at.zip/dhm_at_lamb_10m_2018.tif",
-            # GAP: forest data exists only for 2015.
-            leaf_type=FOREST_2015_ZIP + "DLT_2015_020m_at_31287_d02/DLT_2015_020m_at_31287_d02.tif",
+            # CLCplus Backbone 2023 (10 m, images of 2022-10 to 2024-03). Owner decision 2026-12-13.
+            leaf_type=B24["env"] + "clcplus_backbone_2023_10m_noe.tif",
             running_waters=B24["env"] + "Routen_v16.zip",
             standing_waters=B24["env"] + "stehendeGewaesser_v16.zip",
             # GAP: programmes in force in 2026-10 (thirteen of twenty regions), not the draft of 2023 the planners used.
