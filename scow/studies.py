@@ -31,7 +31,8 @@ TURBINES_2024 = TURBINES_MODERN + ("Vestas.V162.6200",)
 WIND = dict(
     region="Niederösterreich",
     crs="EPSG:31287",
-    loss_factor=0.71197,
+    # The yield is 28 % below the modelled gross yield of GWA 4, in all studies. Derivation: STUDIES.md, section 8.
+    loss_factor=0.72,
     # Owner decision 2026-12-12: correct the yield for air density, which falls with elevation.
     air_density=True,
     economics=dict(
@@ -46,9 +47,10 @@ WIND = dict(
     seed=42,
     selection_criterion="BIC",
     protected=("min_lcoe",),
-    # Shared cleo inputs, relative to the repository: Global Wind Atlas rasters and NUTS boundaries.
+    # Shared cleo inputs, relative to the repository: Global Wind Atlas 4 rasters (owner decision 2026-12-13: for all
+    # studies; the paper used GWA 3) and NUTS boundaries.
     # Stage 1 links them into each study's atlas.
-    gwa_raw="data/site/raw/AUT",
+    gwa_raw=".local/gwa4/AUT",
     nuts="data/site/nuts",
 )
 
@@ -147,8 +149,6 @@ STUDIES = {
     "lower_austria_wind_2024": WIND
     | dict(
         legal_reference="LGBl. 47/2024",
-        # Owner decision 2026-12-13: the yield is 33 % below the modelled gross yield. Derivation: STUDIES.md, section 8.
-        loss_factor=0.67,
         data_root=".local/zoning_data/noe_wind_2024",
         output_key="lower_austria_wind_2024",
         # Confirmed by the owner (2026-12-12); V162 added by owner decision 2026-12-13.
@@ -252,9 +252,9 @@ STUDIES = {
     ),
 }
 
-# Sensitivity of the 2024 study to the yield: 28.8 % (value of the 2014 study) and 36 % below the gross yield.
+# Sensitivity of the 2024 study to the yield: 26 % and 31.3 % below the gross yield. Basis: STUDIES.md, section 8.
 # Run them only on request of the owner (decision 2026-12-13).
-for _label, _loss_factor in (("yield_288", 0.71197), ("yield_360", 0.64)):
+for _label, _loss_factor in (("yield_260", 0.74), ("yield_313", 0.687)):
     _study = STUDIES["lower_austria_wind_2024"]
     STUDIES[f"lower_austria_wind_2024_{_label}"] = _study | dict(
         output_key=f"{_study['output_key']}_{_label}", loss_factor=_loss_factor

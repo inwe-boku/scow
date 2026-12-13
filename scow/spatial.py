@@ -242,11 +242,10 @@ def _municipal_zoning(src: Sources, categories: tuple[str, ...]) -> gpd.GeoDataF
     return zoning.loc[zoning["WIDMUNG"].str.contains("|".join(categories), na=False)]
 
 
-# GWA rasters kept locally; cleo downloads the 10 m rasters on the first build.
 GWA_FILES = tuple(
     f"AUT_{layer}_{height}.tif"
     for layer in ("air-density", "combined-Weibull-A", "combined-Weibull-k")
-    for height in (50, 100, 150, 200)
+    for height in (10, 50, 100, 150, 200)
 )
 NUTS_FILES = tuple(f"NUTS_RG_03M_2021_4326.{ext}" for ext in ("shp", "shx", "dbf", "prj", "cpg"))
 
@@ -271,11 +270,15 @@ def prepare_atlas_inputs(atlas_dir: Path, study: dict, repo_root: Path) -> None:
                 raise RuntimeError(f"Atlas directory must not be a symlink: {directory}")
             if directory == atlas_dir:
                 break
-    for target, files in ((raw, gwa), (atlas_dir / "data" / "nuts", nuts)):
-        target.mkdir(parents=True, exist_ok=True)
-        for file in files:
-            if not (target / file.name).exists():
-                (target / file.name).symlink_to(file)
+    links = {target / file.name: file for target, files in ((raw, gwa), (atlas_dir / "data" / "nuts", nuts)) for file in files}
+    for link, file in links.items():
+        if link.is_symlink() or link.exists():
+            if not (link.exists() and link.samefile(file)):
+                raise RuntimeError(f"The atlas was built from another input; move it aside first: {link}")
+    for link, file in links.items():
+        link.parent.mkdir(parents=True, exist_ok=True)
+        if not link.exists():
+            link.symlink_to(file)
     (atlas_dir / "resources").mkdir(exist_ok=True)
     for turbine in study["turbines"]:
         shutil.copyfile(repo_root / "resources" / f"{turbine}.yml", atlas_dir / "resources" / f"{turbine}.yml")

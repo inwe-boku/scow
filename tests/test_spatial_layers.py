@@ -7,7 +7,7 @@ import xarray as xr
 import yaml
 from shapely.geometry import Point, box
 
-from scow.spatial import centre_inside, distance_km
+from scow.spatial import GWA_FILES, NUTS_FILES, centre_inside, distance_km, prepare_atlas_inputs
 from scow.studies import STUDIES
 
 REPO = Path(__file__).resolve().parents[1]
@@ -48,6 +48,26 @@ def test_2024_turbines_have_a_cost():
 
 def test_yield_sensitivities_change_only_the_yield():
     base = STUDIES["lower_austria_wind_2024"]
-    for label in ("yield_288", "yield_360"):
+    for label in ("yield_260", "yield_313"):
         study = STUDIES[f"lower_austria_wind_2024_{label}"]
         assert {key for key in study if study[key] != base[key]} == {"loss_factor", "output_key"}
+
+
+def test_an_atlas_built_from_other_wind_data_is_rejected(tmp_path):
+    for folder, names in (("gwa", GWA_FILES), ("nuts", NUTS_FILES)):
+        (tmp_path / folder).mkdir()
+        for name in names:
+            (tmp_path / folder / name).touch()
+    study = {"gwa_raw": "gwa", "nuts": "nuts", "turbines": ()}
+    prepare_atlas_inputs(tmp_path / "atlas", study, tmp_path)
+    prepare_atlas_inputs(tmp_path / "atlas", study, tmp_path)  # the same inputs are accepted again
+
+    raw = tmp_path / "other" / "data" / "raw" / "AUT"
+    raw.mkdir(parents=True)
+    last = raw / GWA_FILES[-1]
+    for wrong in ("copy", "dangling link"):
+        last.touch() if wrong == "copy" else last.symlink_to(tmp_path / "missing.tif")
+        with pytest.raises(RuntimeError, match="move it aside"):
+            prepare_atlas_inputs(tmp_path / "other", study, tmp_path)
+        assert not (raw / GWA_FILES[0]).exists()  # nothing is linked before the check
+        last.unlink()
