@@ -182,8 +182,9 @@ STUDIES = {
             leaf_type=FOREST_2015_ZIP + "DLT_2015_020m_at_31287_d02/DLT_2015_020m_at_31287_d02.tif",
             running_waters=B24["env"] + "Routen_v16.zip",
             standing_waters=B24["env"] + "stehendeGewaesser_v16.zip",
-            # Owner decision 2026-12-12: current state (2026-03, twelve regions), not the 2023-12 file of the 2014 study.
-            preservation=B24["leg"] + "noe_regrop_elt_preservation_epsg31259.zip",
+            # GAP: programmes in force in 2026-10 (thirteen of twenty regions), not the draft of 2023 the planners used.
+            # Owner decision 2026-12-13.
+            preservation=B24["env"] + "noe_regrop_elt_2026-10.zip",
             # Owner decision 2026-12-12: Umweltbundesamt 2024 (matches WDPA at Jaccard 0.995 in NÖ).
             protected_areas=tuple(
                 f"{UBA_2024}#{layer}_AT_2024"
