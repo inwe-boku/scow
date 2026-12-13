@@ -198,7 +198,10 @@ STUDIES = {
             # Municipal boundaries from the 2014 study (all 573 codes match) with the figures of the state.
             overnight_stays=B24["env"] + "noe_gemeinden_gkz.gpkg",
             overnight_stays_table=B24["env"] + "noe_uebernachtungen_gemeinden_2012-2025.xlsx",
-            # Habitat connectivity maps (ConEn). Prepared but not offered: add a name to `continuous` to offer it.
+            # Connectivity of red deer habitat (ConEn), cell average. Offered since 2026-12-13 (owner decision).
+            connectivity_red_deer=B24["env"] + "conen_connectivity_red_deer_100m.tif",
+            # Further ConEn maps: habitat locations, and connectivity for the rock ptarmigan.
+            # Prepared but not offered: add a name to `continuous` to offer it.
             habitat_alpine=B24["env"] + "conen_habitat_alpine_100m.tif",
             habitat_forest=B24["env"] + "conen_habitat_forest_100m.tif",
             habitat_open_land=B24["env"] + "conen_habitat_open_land_100m.tif",
@@ -209,6 +212,7 @@ STUDIES = {
         # - overnight_stays uses 2023, the last full year before the decision;
         # - the distance to special building land with higher protection is added;
         # - vineyards are added: the methods report names them as a new conflict criterion.
+        # Owner decision 2026-12-13: the average connectivity of red deer habitat is added.
         binary=(
             "airports_buff",
             "alps_convention",
@@ -223,7 +227,7 @@ STUDIES = {
             "vineyards",
             "water_bodies",
         ),
-        continuous=CONTINUOUS_2014 + ("distance_sensitive_building_land",),
+        continuous=CONTINUOUS_2014 + ("connectivity_red_deer", "distance_sensitive_building_land"),
         # Further candidates from VARIABLE_INVENTORY.md, not in the first model. The data is in the bundle.
         candidates=dict(
             flood_discharge_areas_hq100=B24["env"] + "noe_hyd_hw100_epsg31259.zip",

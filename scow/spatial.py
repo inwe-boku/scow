@@ -313,7 +313,7 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
             stays["Naechtigun"] = stays["GKZ"].map(nights)
         stays["overnight_stays"] = stays["Naechtigun"].fillna(0) / 1000
         _burn(atlas, stays, layer, column="overnight_stays")
-    elif layer.startswith("habitat_"):
+    elif layer.startswith(("habitat_", "connectivity_")):
         grid = data["elevation"].rio.write_crs(atlas.crs)
         with rxr.open_rasterio(src.path(layer), masked=True) as raster:
             habitat = raster.squeeze(drop=True).rio.reproject_match(grid, resampling=Resampling.average)
