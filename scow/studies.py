@@ -168,10 +168,10 @@ STUDIES = {
         ),
         # Replaces cleo's cost model, which ends in 2016.
         turbine_cost_eur_per_kw={
-            "Enercon.E138.3500": 1610.0,
-            "Enercon.E160.5560": 1480.0,
-            "Vestas.V150.4200": 1620.0,
-            "Vestas.V162.6200": 1390.0,
+            "Enercon.E138.3500": 1710.0,
+            "Enercon.E160.5560": 1580.0,
+            "Vestas.V150.4200": 1720.0,
+            "Vestas.V162.6200": 1500.0,
         },
         overnight_stays_year=2023,
         sources=dict(
