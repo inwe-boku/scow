@@ -1,6 +1,8 @@
 # %% imports
 from collections import deque
+import json
 import logging
+import os
 import subprocess
 from pathlib import Path
 import numpy as np
@@ -9,6 +11,27 @@ import geopandas as gpd
 from scipy.stats import t
 from config import rdir, replication_seed
 from scow.paths import coefs_path, loglik_path, models_path, stage2_metadata_path
+
+
+# Estimation methods and their R scripts. A new method is a script with the arguments and output files of discrete_choice.R.
+METHOD_SCRIPTS = {
+    "mnl_logitr": "discrete_choice.R",  # general: logitr, also the starting point for richer models
+    "paired_logit": "paired_logit.R",  # fast: only one zoned against one unzoned cell, fixed coefficients
+}
+
+
+def check_method(datafile, run_name, method, output_label=None):
+    """Stop if the stored results of this model come from another method, so that methods are never mixed or replaced."""
+    metadata = stage2_metadata_path(datafile, run_name, output_label=output_label)
+    if not metadata.exists() and not coefs_path(datafile, run_name, output_label=output_label).exists():
+        return
+    stored = json.loads(metadata.read_text()) if metadata.exists() else {}
+    previous = stored.get("method", "mnl_logitr")  # files from before the choice of methods have no entry
+    if previous != method:
+        raise FileExistsError(
+            f"The stored results of {datafile}, model {run_name}, come from {previous}, not {method}. "
+            f"Use method {previous}, another output label, or move the old results aside."
+        )
 
 
 def _raise_if_nan(frame, columns, run_name, artifact_name):
@@ -48,6 +71,7 @@ def subprocess_rscript(
     variables,
     seed=replication_seed,
     output_label=None,
+    method="mnl_logitr",
 ):
     """
     Runs rscript in a subprocess
@@ -60,12 +84,13 @@ def subprocess_rscript(
     :return:
     """
     artifact_run_name = _artifact_run_name(run_name)
+    check_method(datafile, artifact_run_name, method, output_label)
     temp_run_name = artifact_run_name if output_label is None else f"tmp__{output_label}__{artifact_run_name}"
 
     command = [
         str(rdir),
         "--vanilla",
-        "discrete_choice.R",
+        METHOD_SCRIPTS[method],
         str(work_dir),
         datafile,
         num_runs,
@@ -75,7 +100,9 @@ def subprocess_rscript(
     ] + variables
 
     # stderr is merged into stdout so that neither pipe can fill up and block R.
-    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    # The fast method runs one process per core, so each must use a single matrix thread.
+    env = {**os.environ, "OPENBLAS_NUM_THREADS": "1"} if method == "paired_logit" else None
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     print("Starting R script ...")
     output = deque(maxlen=50)
     for line in process.stdout:
@@ -93,13 +120,13 @@ def subprocess_rscript(
         target_coef = coefs_path(datafile, artifact_run_name, output_label=output_label)
         target_loglik = loglik_path(datafile, artifact_run_name, output_label=output_label)
         target_meta = stage2_metadata_path(datafile, artifact_run_name, output_label=output_label)
+        source_meta.replace(target_meta)  # first, so that an interruption never leaves results without their method
         source_coef.replace(target_coef)
         source_loglik.replace(target_loglik)
-        source_meta.replace(target_meta)
         source_models.replace(models_path(datafile, artifact_run_name, output_label=output_label))
 
 
-def postprocess_spatialdc(work_dir, datafile, run_name, output_label=None):
+def postprocess_spatialdc(work_dir, datafile, run_name, output_label=None, method=None):
     """Summarize repeated stage-2 fits into the legacy coefficient/statistics surface.
 
     The returned `tstat`, `pval`, and `significance` columns are retained for
@@ -108,6 +135,8 @@ def postprocess_spatialdc(work_dir, datafile, run_name, output_label=None):
     classical single-fit MLE standard errors reported by `logitr`.
     """
     artifact_run_name = _artifact_run_name(run_name)
+    if method is not None:  # later stages read the selected model of either method
+        check_method(datafile, artifact_run_name, method, output_label)
     ests = pd.read_csv(coefs_path(datafile, artifact_run_name, output_label=output_label))
     _raise_if_nan(ests, ['estimate', 'std.error', 'statistic', 'p.value'], run_name, 'raw coefficient output')
     n = len(ests.groupby('mod').count())
@@ -151,6 +180,7 @@ def leave_one_out(
     compute=True,
     protected_variables=None,
     output_label=None,
+    method="mnl_logitr",
 ):
     """
     Iteratively runs spatial discrete choice leaving one variable or interaction term out
@@ -188,6 +218,7 @@ def leave_one_out(
                 reduced_vars,
                 seed=seed,
                 output_label=output_label,
+                method=method,
             )
 
     # process results of runs
@@ -201,6 +232,7 @@ def leave_one_out(
             data_file,
             _artifact_run_name(run_name),
             output_label=output_label,
+            method=method,
         )
         run_stat = pd.concat([pd.Series([var]), loglik], ignore_index=True)
         run_stats.append(run_stat)

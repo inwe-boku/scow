@@ -13,9 +13,13 @@ scripts = [
     "05_postprocess_sites.py",
 ]
 
+if any(option.startswith("--output-label") for option in sys.argv[1:]):
+    sys.exit("Later stages read the unlabelled results. Use --output-label with 02_estimate_wtp.py only.")
+
 logger = configure_script_logging("run")
 
 for script in scripts:
     logger.info("Launching %s", script)
-    subprocess.run([sys.executable, str(Path(repo) / script)], check=True)
+    options = sys.argv[1:] if script == "02_estimate_wtp.py" else []  # for example --method mnl_logitr
+    subprocess.run([sys.executable, str(Path(repo) / script), *options], check=True)
     logger.info("Completed %s", script)

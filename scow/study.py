@@ -40,6 +40,7 @@ class ScowStudy(SpatialDecisionStudy):
     num_runs: int = 500
     selection_criterion: str = "BIC"
     seed: int = 42
+    method: str = "paired_logit"  # or "mnl_logitr"; see METHOD_SCRIPTS in scow/utils.py
     area_name: str = AREA_NAME
     generation_target: float = 8.0
     slice_count: int = 6
@@ -112,7 +113,7 @@ class ScowStudy(SpatialDecisionStudy):
 
         return EstimationSpec(
             scenario=self.scenario,
-            method="mnl_logitr",
+            method=self.method,
             search_mode="gts_leave_one_out",
             num_runs=self.num_runs,
             selection_criterion=self.selection_criterion,

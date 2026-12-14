@@ -36,9 +36,9 @@ from scow.tex_convert import (
     summary_statistics_to_latex,
     units,
 )
-from scow.utils import leave_one_out, postprocess_spatialdc, subprocess_rscript
+from scow.utils import METHOD_SCRIPTS, leave_one_out, postprocess_spatialdc, subprocess_rscript
 
-SUPPORTED_METHODS = {"mnl_logitr"}
+SUPPORTED_METHODS = set(METHOD_SCRIPTS)
 SUPPORTED_SEARCH_MODES = {"single", "full_significant", "gts_leave_one_out"}
 SUPPORTED_SELECTION_CRITERIA = {"AIC", "BIC"}
 
@@ -478,6 +478,7 @@ def _estimate_spatial_dc(
             list(variables),
             seed=spec.seed,
             output_label=spec.output_label,
+            method=spec.method,
         )
 
     coeff, loglik = postprocess_spatialdc(
@@ -485,6 +486,7 @@ def _estimate_spatial_dc(
         spec.artifact_key,
         artifact_run_name,
         output_label=spec.output_label,
+        method=spec.method,
     )
     insignificant = list(coeff[coeff["pval"] > 0.1].index)
     criterion = loglik[spec.selection_criterion]
@@ -574,24 +576,15 @@ def _write_valuation_report(spec: EstimationSpec, parsimonious_name: str, parsim
 def run_estimation(spec: EstimationSpec, compute: bool = True, report: bool = True) -> EstimationResult:
     """Run canonical stage-2 estimation and optional reporting.
 
-    This first implementation slice supports only the current canonical
-    `mnl_logitr` path and preserves the existing SCOW artifact namespace.
+    The method (see METHOD_SCRIPTS) only decides which R script fits the models.
+    Draws, selection and reports are the same for all methods.
     """
 
-    if spec.method != "mnl_logitr":
-        raise NotImplementedError(
-            f"Canonical stage-2 execution is currently implemented only for {SUPPORTED_METHODS}."
+    if compute and spec.output_label is None and spec.search_mode != "gts_leave_one_out":
+        raise ValueError(
+            "Noncanonical stage-2 compute runs require an explicit output_label to avoid "
+            "overwriting canonical artifacts."
         )
-    if compute and (
-        spec.method != "mnl_logitr"
-        or spec.search_mode != "gts_leave_one_out"
-        or spec.output_label is not None
-    ):
-        if spec.output_label is None and spec.search_mode != "gts_leave_one_out":
-            raise ValueError(
-                "Noncanonical stage-2 compute runs require an explicit output_label to avoid "
-                "overwriting canonical artifacts."
-            )
 
     results_dir = coefs_path(spec.artifact_key, "full", output_label=spec.output_label).parent
     results_dir.mkdir(parents=True, exist_ok=True)
@@ -700,6 +693,7 @@ def run_estimation(spec: EstimationSpec, compute: bool = True, report: bool = Tr
                     compute=compute,
                     protected_variables=set(spec.protected_variables),
                     output_label=spec.output_label,
+                    method=spec.method,
                 )
 
                 best_variable_to_exclude = selection.loc[
@@ -720,6 +714,7 @@ def run_estimation(spec: EstimationSpec, compute: bool = True, report: bool = Tr
                     spec.artifact_key,
                     parsimonious_name,
                     output_label=spec.output_label,
+                    method=spec.method,
                 )
             else:
                 parsimonious_name = f"exclude_{gts_iteration - 1}_{exclude[-1].replace(':', '_')}"
@@ -728,6 +723,7 @@ def run_estimation(spec: EstimationSpec, compute: bool = True, report: bool = Tr
                     spec.artifact_key,
                     parsimonious_name,
                     output_label=spec.output_label,
+                    method=spec.method,
                 )
             selected_criterion_value = criterion
 

@@ -156,14 +156,14 @@ Execute the scripts sequentially:
 
 1. **01_spatial_data.py**: Retrieves and preprocesses wind resources data from the Global Wind Atlas and other spatial characteristics. The `lower_austria_wind_2014` runtime still writes `dc_data_2014.csv` and `dc_data_modern.csv` in `data/processed`. The explicit `lower_austria_wind_2024` stage-1 payload writes `dc_data_lower_austria_wind_2024.csv`.
 
-2. **02_estimate_wtp.py**: A Python-first stage-2 driver around R code in `discrete_choice.R`, producing files like `spatialdc_coefs_{datafile}_{run_name}.csv` in `data/results`.
+2. **02_estimate_wtp.py**: A Python-first stage-2 driver around R code, producing files like `spatialdc_coefs_{datafile}_{run_name}.csv` in `data/results`.
 
-   Stage 2 now also writes `spatialdc_meta_{datafile}_{run_name}.json` sidecars so repeated model-search runs only reuse cached artifacts when the artifact key, design-matrix fingerprint, seed, run count, integer partition, and exact term list still match.
+   The method is selectable with `--method`: `paired_logit` (default, `paired_logit.R`) is fast and covers one zoned against one unzoned cell with fixed coefficients; `mnl_logitr` (`discrete_choice.R`) is general and slow. The method is recorded in `spatialdc_meta_{datafile}_{run_name}.json`, and results of one method are never replaced by the other.
 
    The primary configuration surface is now the Python `EstimationSpec` / preset API in `scow.estimation`. The script still runs directly with no arguments, and also supports a thin CLI for common overrides, for example:
 
    ```bash
-   python 02_estimate_wtp.py --preset baseline --single --num-runs 50
+   python 02_estimate_wtp.py --preset baseline --single --num-runs 50 --output-label check
    ```
 
    For explicit studies, conflicting `--scenario` overrides are rejected. For legacy scenario mode, `2014` and `modern` remain valid parallel runs.

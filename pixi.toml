@@ -25,6 +25,10 @@ r-tidyverse = "*"
 r-broom = "*"
 r-jsonlite = "*"
 
+# Faster fits for the method paired_logit; not available for the Mac, where R's own glm.fit takes over.
+[target.linux-64.dependencies]
+r-fastglm = "*"
+
 [pypi-dependencies]
 cleo = { path = "../cleo", editable = true }
 

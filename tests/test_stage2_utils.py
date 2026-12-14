@@ -5,11 +5,11 @@ import pandas as pd
 from scow import utils
 
 
-def test_leave_one_out_forwards_seed(monkeypatch):
+def test_leave_one_out_forwards_seed_and_method(monkeypatch):
     calls = []
 
     def fake_subprocess_rscript(*args, **kwargs):
-        calls.append(kwargs["seed"])
+        calls.append((kwargs["seed"], kwargs["method"]))
 
     def fake_postprocess_spatialdc(*args, **kwargs):
         coeff = pd.DataFrame(
@@ -48,6 +48,7 @@ def test_leave_one_out_forwards_seed(monkeypatch):
         seed=123,
         compute=True,
         protected_variables=(),
+        method="paired_logit",
     )
 
-    assert calls == [123, 123]
+    assert calls == [(123, "paired_logit")] * 2

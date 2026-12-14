@@ -4,6 +4,7 @@ import argparse
 
 from scow.estimation import estimate_preferences_for_study, presets
 from scow.logging_utils import configure_script_logging
+from scow.utils import METHOD_SCRIPTS
 from social_cost_inference.estimation import EstimationRequest
 from social_cost_inference.studies import SpatialDecisionStudy
 
@@ -43,8 +44,10 @@ def parse_args(argv=None):
     )
     parser.add_argument(
         "--method",
-        help="Econometric method override. Canonical execution currently supports mnl_logitr only.",
+        choices=tuple(METHOD_SCRIPTS),
+        help="paired_logit: fast, for one zoned against one unzoned cell. mnl_logitr: general, slow.",
     )
+    parser.add_argument("--output-label", help="Write to separate files, for example to compare two methods.")
     parser.add_argument("--num-runs", type=int)
     parser.add_argument("--selection-criterion", choices=("AIC", "BIC"))
     parser.add_argument("--seed", type=int)
@@ -76,6 +79,8 @@ def build_spec_from_args(study: SpatialDecisionStudy, args):
         spec = spec.for_scenario(args.scenario)
     if args.method is not None:
         spec = spec.using_method(args.method)
+    if args.output_label is not None:
+        spec = spec.with_output_label(args.output_label)
     if args.num_runs is not None:
         spec = spec.with_num_runs(args.num_runs)
     if args.selection_criterion is not None:
