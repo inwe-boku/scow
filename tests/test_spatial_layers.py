@@ -39,7 +39,13 @@ def test_national_border_is_the_edge_of_the_country_without_gaps_inside():
 
 def test_both_decisions_offer_the_same_variables():
     old, new = STUDIES["lower_austria_wind_2014"], STUDIES["lower_austria_wind_2024"]
-    only_2024 = {"military_low_flight_routes", "connectivity_red_deer", "distance_sensitive_building_land", "habitat_forest"}
+    only_2024 = {
+        "birdlife_keep_free",
+        "military_low_flight_routes",
+        "connectivity_red_deer",
+        "distance_sensitive_building_land",
+        "habitat_forest",
+    }
     assert set(new["binary"] + new["continuous"]) - set(old["binary"] + old["continuous"]) == only_2024
     assert set(old["binary"] + old["continuous"]) < set(new["binary"] + new["continuous"])
 
@@ -86,3 +92,8 @@ def test_an_atlas_built_from_other_wind_data_is_rejected(tmp_path):
             prepare_atlas_inputs(tmp_path / "other", study, tmp_path)
         assert not (raw / GWA_FILES[0]).exists()  # nothing is linked before the check
         last.unlink()
+
+
+def test_paper_variant_changes_only_the_zoning_rule_and_the_protected_terms():
+    base, paper = STUDIES["lower_austria_wind_2024"], STUDIES["lower_austria_wind_2024_paper"]
+    assert {key for key in paper if paper[key] != base.get(key)} == {"output_key", "zoning_touch", "protected"}

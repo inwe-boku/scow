@@ -58,7 +58,7 @@ LEAF_TYPE_NO_DATA = 254  # and above: unclassified or outside, in HRL forest and
 # Weinviertel and Industrieviertel by district, the first three digits of the municipality code (GKZ).
 WEIN_INDUSTRIEVIERTEL = (308, 310, 312, 316) + (304, 306, 307, 317, 318, 323)
 LOW_FLIGHT_BUFFER_M = 90  # rotor radius, the buffer of the planners (methods report 2024, p. 8)
-BIRDLIFE_TYPES = {"birdlife_exclusion": "AZ", "birdlife_precaution": "VZ"}
+BIRDLIFE_TYPES = {"birdlife_exclusion": "AZ", "birdlife_precaution": "VZ", "birdlife_keep_free": "FZ"}
 BIRDLIFE_NOT_ASSESSED = "SekROP2014"  # the wind power zones of 2014
 
 
@@ -318,7 +318,7 @@ def build_layer(atlas: cleo.Atlas, layer: str, src: Sources, study: dict) -> Non
         zones = src.vector("zoning")
         if gap := study.get("zoning_gap_m"):
             zones = gpd.GeoDataFrame(geometry=[zones.union_all().buffer(gap).buffer(-gap)], crs=zones.crs)
-        _burn(atlas, zones, layer, touch=False)
+        _burn(atlas, zones, layer, touch=study.get("zoning_touch", False))
     elif layer == "elevation":
         pass  # Canonical cleo layer, built from the study DEM by interpolate_dem_to_wind_grid.
     elif layer == "slope":

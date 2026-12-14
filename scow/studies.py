@@ -248,7 +248,7 @@ STUDIES = {
         # - overnight_stays uses 2023, the last full year before the decision;
         # - the distance to special building land with higher protection is added.
         # Owner decisions 2026-12-13: the average connectivity of red deer habitat and the forest habitats are added.
-        binary=BINARY + ("military_low_flight_routes",),
+        binary=BINARY + ("birdlife_keep_free", "military_low_flight_routes"),
         continuous=CONTINUOUS + ("connectivity_red_deer", "distance_sensitive_building_land", "habitat_forest"),
         # Further candidates from VARIABLE_INVENTORY.md, not in the first model. The data is in the bundle.
         candidates=dict(
@@ -270,3 +270,11 @@ for _label, _loss_factor in (("yield_260", 0.74), ("yield_313", 0.687)):
     STUDIES[f"lower_austria_wind_2024_{_label}"] = _study | dict(
         output_key=f"{_study['output_key']}_{_label}", loss_factor=_loss_factor
     )
+
+# 2024 with the zoning rule of the paper: a cell counts as zoned if a zone touches it. Red deer connectivity stays in
+# the final model. Owner decision 2026-12-13.
+STUDIES["lower_austria_wind_2024_paper"] = STUDIES["lower_austria_wind_2024"] | dict(
+    output_key="lower_austria_wind_2024_paper",
+    zoning_touch=True,
+    protected=("min_lcoe", "connectivity_red_deer"),
+)
