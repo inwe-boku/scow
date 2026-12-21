@@ -236,9 +236,11 @@ STUDIES = {
             military_low_flight_routes=".local/austro_control/military_low_flight_routes_2026-12-13.geojson",
             # Connectivity of red deer habitat (ConEn), cell average. Offered since 2026-12-13 (owner decision).
             connectivity_red_deer=B24["env"] + "conen_connectivity_red_deer_100m.tif",
-            # Location of forest habitats, over several species (ConEn). Offered since 2026-12-13 (owner decision).
+            # Structural connectivity of forest habitats (ConEn, ILEN), weighted by Red List threat status. The name
+            # habitat_forest is kept for comparability with earlier runs. Offered since 2026-12-13 (owner decision).
             habitat_forest=B24["env"] + "conen_habitat_forest_100m.tif",
-            # Further ConEn maps: habitat locations, and connectivity for the rock ptarmigan.
+            # Further ConEn maps: structural connectivity of alpine and open-land habitats, and functional connectivity
+            # (cumulative current) of the rock ptarmigan. Names kept as above.
             # Prepared but not offered: add a name to `continuous` to offer it.
             habitat_alpine=B24["env"] + "conen_habitat_alpine_100m.tif",
             habitat_open_land=B24["env"] + "conen_habitat_open_land_100m.tif",
@@ -277,4 +279,36 @@ STUDIES["lower_austria_wind_2024_paper"] = STUDIES["lower_austria_wind_2024"] | 
     output_key="lower_austria_wind_2024_paper",
     zoning_touch=True,
     protected=("min_lcoe", "connectivity_red_deer"),
+)
+
+# Test 2026-12-21 (owner request, small run): five further ConEn connectivity maps prepared, four of them offered to
+# the model and not protected (red deer stays protected as in the paper study). No stage 1 for this key: the design
+# matrix is the one of lower_austria_wind_2024_paper plus the five columns, averaged to the cells with the stage-1
+# cell average (`scow.spatial._cell_average`), restricted to the 482,015 cells with values in all five maps (the
+# paper study has 482,529; the maps end at the Lower Austrian border). Stage 1 for this key would not reproduce it.
+_SPECIES = ("wolf", "brown_hare", "grey_partridge", "ground_squirrel", "capercaillie")
+_paper = STUDIES["lower_austria_wind_2024_paper"]
+STUDIES["lower_austria_wind_2024_species_test"] = _paper | dict(
+    output_key="lower_austria_wind_2024_species_test",
+    sources=_paper["sources"] | {f"connectivity_{s}": B24["env"] + f"conen_connectivity_{s}_100m.tif" for s in _SPECIES},
+    # Capercaillie is not offered: almost no zoned cell has a value above 0, so its coefficient cannot be estimated
+    # (first test run stopped, 2026-12-21).
+    continuous=_paper["continuous"] + tuple(f"connectivity_{s}" for s in _SPECIES if s != "capercaillie"),
+)
+
+# Full run 2026-12-21 (owner decision): red deer, wolf, brown hare, grey partridge and ground squirrel are all offered,
+# none is protected; only min_lcoe stays protected. Capercaillie is left out (cannot be estimated, see above).
+STUDIES["lower_austria_wind_2024_species"] = STUDIES["lower_austria_wind_2024_species_test"] | dict(
+    output_key="lower_austria_wind_2024_species",
+    protected=("min_lcoe",),
+)
+
+# Base specification of 2024: the zoning rule of the paper, without any ConEn habitat or connectivity map (owner
+# decision 2026-12-21). Base for social costs and avoidance costs, since the planners did not use these maps; the
+# species study extends it. No stage 1 for this key: the design matrix is the one of lower_austria_wind_2024_species
+# without the ConEn columns, so the cells are the same (482,015). Stage 1 for this key would keep more cells.
+STUDIES["lower_austria_wind_2024_base"] = _paper | dict(
+    output_key="lower_austria_wind_2024_base",
+    continuous=tuple(v for v in _paper["continuous"] if v not in ("connectivity_red_deer", "habitat_forest")),
+    protected=("min_lcoe",),
 )
