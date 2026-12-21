@@ -6,6 +6,7 @@ channels:
 dependencies:
   - python==3.12
   - scipy
+  - networkx
   - numpy
   - pandas
   - openpyxl

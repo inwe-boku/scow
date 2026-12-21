@@ -16,13 +16,15 @@ STAGE4_OBJECTIVES = {"lcoe", "loco", "soco"}
 STAGE4_METADATA_REQUIRED_KEYS = {
     "artifact_key",
     "objective",
-    "spacing",
-    "num_slices",
-    "num_turbines_mode",
-    "min_turbines",
-    "max_turbines",
-    "cost_threshold_eur_per_mwh",
-    "axis",
+    "min_distance_m",
+    "generation_target_twh",
+    "energy_price_eur_per_mwh",
+    "lp_bound_keur",
+    "objective_keur",
+    "gap_relative",
+    "energy_gwh",
+    "solver",
+    "solver_status",
     "generated_at_utc",
     "locations_file",
     "cost_file",
@@ -67,6 +69,9 @@ def validate_stage4_metadata(
         )
     if objective is not None and meta_objective != objective:
         raise ValueError(f"Metadata objective {meta_objective} does not match expected {objective}")
+
+    if not float(metadata["energy_gwh"]) >= float(metadata["generation_target_twh"]) * 1000 * (1 - 1e-9):
+        raise ValueError("stage-4 metadata: the selected turbines miss the generation target")
 
     expected_locations = opt_locations_path(str(metadata["artifact_key"]), meta_objective).name
     expected_cost = opt_cost_path(str(metadata["artifact_key"]), meta_objective).name
@@ -138,3 +143,6 @@ def validate_stage4_bundle(
             "stage-4 locations and costs must contain the same number of selected turbines "
             f"(got {len(validated_locations)} locations and {len(validated_costs)} costs)"
         )
+    total_gwh = float(validated_costs["Energy"].sum())
+    if not np.isfinite(total_gwh) or not np.isclose(total_gwh, float(metadata["energy_gwh"]), rtol=1e-6, atol=1e-6):
+        raise ValueError(f"stage-4 costs sum to {total_gwh} GWh, metadata report {metadata['energy_gwh']} GWh")

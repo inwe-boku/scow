@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from social_cost_inference.optimization import OptimizationRequest
 from social_cost_inference.reporting import ReportingRequest
@@ -22,11 +22,7 @@ BASELINE_RESTRICTED_DATA_VARIABLES = (
 )
 BASELINE_PROTECTED_VARIABLES = WIND["protected"]
 
-OBJECTIVE_COST_THRESHOLDS_EUR_PER_MWH = {
-    "loco": 100,
-    "lcoe": 75,
-    "soco": 125,
-}
+STAGE4_OBJECTIVES = ("loco", "lcoe", "soco")
 
 
 @dataclass(frozen=True)
@@ -35,20 +31,16 @@ class ScowStudy(SpatialDecisionStudy):
 
     scenario: str
     study_id: str | None = None
-    spacing: int = 3
-    num_turbines: int | str = "auto"
+    # Minimum distance between turbines, centre to centre (owner decision 2026-12-21: 450 m, sensitivity 600 m).
+    # Existing Lower Austrian parks: median nearest neighbour 381-428 m; 450 m allows about 3 turbines/km2,
+    # the 90th percentile of local park density.
+    min_distance_m: float = 450.0
     num_runs: int = 500
     selection_criterion: str = "BIC"
     seed: int = 42
     method: str = "paired_logit"  # or "mnl_logitr"; see METHOD_SCRIPTS in scow/utils.py
     area_name: str = AREA_NAME
     generation_target: float = 8.0
-    slice_count: int = 6
-    min_turbines: int = 1200
-    max_turbines: int = 6000
-    objective_thresholds_eur_per_mwh: dict[str, float] = field(
-        default_factory=lambda: dict(OBJECTIVE_COST_THRESHOLDS_EUR_PER_MWH)
-    )
 
     def __post_init__(self) -> None:
         if self.scenario not in SUPPORTED_SCENARIOS:
@@ -103,10 +95,7 @@ class ScowStudy(SpatialDecisionStudy):
 
     @property
     def objective_family(self) -> tuple[str, ...]:
-        return tuple(self.objective_thresholds_eur_per_mwh.keys())
-
-    def objective_threshold(self, objective: str) -> float:
-        return self.objective_thresholds_eur_per_mwh[objective]
+        return STAGE4_OBJECTIVES
 
     def estimation_spec(self):
         from scow.estimation import EstimationSpec
@@ -137,12 +126,8 @@ class ScowStudy(SpatialDecisionStudy):
             scenario=self.scenario,
             artifact_key=self.artifact_key,
             objective=objective,
-            spacing=self.spacing,
-            num_turbines=self.num_turbines,
-            slice_count=self.slice_count,
-            min_turbines=self.min_turbines,
-            max_turbines=self.max_turbines,
-            cost_threshold=self.objective_threshold(objective),
+            min_distance_m=self.min_distance_m,
+            generation_target_twh=self.generation_target,
         )
 
     def reporting_request(self) -> ReportingRequest:

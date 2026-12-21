@@ -10,7 +10,7 @@ def main() -> None:
 
     logger = configure_script_logging("stage4")
     logger.info("Loading atlas and social-cost inputs for stage 4")
-    power, energy, social_cost_atlas = load_allocation_inputs(
+    power, energy, existing_km, social_cost_atlas = load_allocation_inputs(
         atlas_file=atlas_path,
         study=study,
     )
@@ -21,6 +21,7 @@ def main() -> None:
                 request=study.optimization_request(objective),
                 power=power,
                 energy=energy,
+                existing_km=existing_km,
                 social_cost=social_cost,
                 logger=logger,
             )

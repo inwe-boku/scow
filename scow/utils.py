@@ -244,16 +244,6 @@ def leave_one_out(
     return selection_criteria, run_coeffs
 
 
-def calculate_num_turbines(num_turbines, lcoe_map, lcoe_thresh, space_px, max_turbines, min_turbines):
-    if num_turbines == 'auto':
-        nt = np.ceil((lcoe_map < lcoe_thresh).sum().sum() / 1000) * 1000
-        ntmax = np.floor(lcoe_map.size / space_px**3 * 0.5 / 1000) * 1000
-        nturb = max(min(nt, ntmax, max_turbines), min_turbines)
-    else:
-        nturb = num_turbines
-    return nturb
-
-
 def _extract_values_at_locations(array, l_idx, b_idx):
     """Extract pairwise raster values without materializing an NxN intermediate."""
     return array.to_numpy()[l_idx, b_idx]

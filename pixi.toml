@@ -12,6 +12,7 @@ xarray = "*"
 netcdf4 = "*"
 xarray-spatial = "*"
 scipy = "*"
+networkx = "*"
 openpyxl = "*"
 matplotlib = "*"
 seaborn = "*"
@@ -31,6 +32,10 @@ r-fastglm = "*"
 
 [pypi-dependencies]
 cleo = { path = "../cleo", editable = true }
+
+# Stage 4 solves its integer program with Gurobi on the Mac (licence from the usual gurobi.lic); HiGHS elsewhere.
+[target.osx-arm64.pypi-dependencies]
+gurobipy = "*"
 
 # R packages come from conda-forge here; renv.lock stays the reference on the Mac.
 [activation.env]

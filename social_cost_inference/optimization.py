@@ -11,12 +11,8 @@ class OptimizationRequest:
     scenario: str
     artifact_key: str
     objective: str
-    spacing: int
-    num_turbines: int | str
-    slice_count: int
-    min_turbines: int
-    max_turbines: int
-    cost_threshold: float
+    min_distance_m: float
+    generation_target_twh: float
 
 
 @dataclass(frozen=True)

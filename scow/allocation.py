@@ -10,7 +10,7 @@ import xarray as xr
 
 from scow.analysis_atlas import load_analysis_atlas
 from scow.logging_utils import configure_script_logging
-from scow.optimization import solve_objective_chunked
+from scow.optimization import site_turbines
 from scow.paths import opt_cost_path, opt_locations_path, opt_metadata_path
 from scow.social_cost import get_social_cost_atlas
 from scow.study import ScowStudy
@@ -71,8 +71,29 @@ def load_allocation_inputs(*, atlas_file: Path, study: ScowStudy):
     )
     power = atlas.wind.data.optimal_power.compute()
     energy = load_energy_for_stage4(atlas, power)
+    # Distance from each cell centre to the nearest cell with an existing turbine (km), built in stage 1 from the
+    # turbines known at the decision date. New turbines keep the minimum distance to these as well.
+    existing_km = atlas.landscape.data["distance_existing_turbines"].compute()
     social_cost_atlas = get_social_cost_atlas(study)
-    return power, energy, social_cost_atlas
+    return power, energy, existing_km, social_cost_atlas
+
+
+def stage4_cell_size(reference: xr.DataArray, *others: xr.DataArray) -> float:
+    """Cell size in metres of the common stage-4 grid; raise unless all arrays share one (y, x) grid of square cells
+    with uniform spacing."""
+    x, y = reference["x"].to_numpy(), reference["y"].to_numpy()
+    for da in (reference, *others):
+        if da.dims != ("y", "x"):
+            raise ValueError(f"stage 4 needs (y, x) arrays, got {da.name}: {da.dims}")
+        if not (np.allclose(da["x"], x, rtol=0, atol=1e-3) and np.allclose(da["y"], y, rtol=0, atol=1e-3)):
+            raise ValueError(f"{da.name} is not on the grid of {reference.name}")
+    dx, dy = np.diff(x), np.diff(y)
+    cell_m = float(abs(dx[0]))
+    monotonic = (np.all(dx > 0) or np.all(dx < 0)) and (np.all(dy > 0) or np.all(dy < 0))
+    if not (monotonic and np.allclose(np.abs(dx), cell_m, rtol=0, atol=1e-6)
+            and np.allclose(np.abs(dy), cell_m, rtol=0, atol=1e-6)):
+        raise ValueError("stage 4 needs square cells with uniform, monotonic spacing (coordinates in metres)")
+    return cell_m
 
 
 def optimize_allocation(
@@ -80,6 +101,7 @@ def optimize_allocation(
     request: OptimizationRequest,
     power,
     energy,
+    existing_km: xr.DataArray,
     social_cost: xr.Dataset,
     logger: logging.Logger | logging.LoggerAdapter | None = None,
 ) -> OptimizationArtifacts:
@@ -88,28 +110,29 @@ def optimize_allocation(
     if logger is None:
         logger = configure_script_logging("stage4")
 
-    logger.info(
-        "Solving objective %s with threshold %s EUR/MWh",
-        request.objective,
-        request.cost_threshold,
-    )
+    logger.info("Solving objective %s for %s TWh/a", request.objective, request.generation_target_twh)
     cost_array = objective_cost_array(social_cost, request.objective)
     locations_path = opt_locations_path(request.artifact_key, request.objective)
     cost_path = opt_cost_path(request.artifact_key, request.objective)
     metadata_path = opt_metadata_path(request.artifact_key, request.objective)
 
-    locations = solve_objective_chunked(
-        cost_array,
-        objective=request.objective,
-        num_slices=request.slice_count,
-        num_turbines=request.num_turbines,
-        space_px=request.spacing,
-        lcoe_thresh=request.cost_threshold,
-        min_turbines=request.min_turbines,
-        max_turbines=request.max_turbines,
-        axis=0,
+    energy = energy.compute() if energy.chunks is not None else energy
+    cell_m = stage4_cell_size(energy, cost_array, power, existing_km)
+    # Same rule as between new turbines: centre distance below the minimum distance is not allowed.
+    # The grids are checked above; work on plain arrays so that xarray does not realign coordinates.
+    cost_np, energy_np, existing_np = cost_array.to_numpy(), energy.to_numpy(), existing_km.to_numpy()
+    eligible = np.isfinite(cost_np) & np.isfinite(energy_np) & (energy_np > 0)
+    if np.isnan(existing_np[eligible]).any():
+        raise ValueError("distance_existing_turbines is missing at cells that are candidates for stage 4")
+    blocked = existing_np * 1000 < request.min_distance_m
+    locations, solve_info = site_turbines(
+        cost_np,
+        energy_np,
+        cell_m=cell_m,
+        min_distance_m=request.min_distance_m,
+        target_gwh=request.generation_target_twh * 1000,
+        blocked=blocked,
     )
-    locations.to_csv(locations_path)
 
     cost_at_best_locations = locations_to_gdf(
         cost_array,
@@ -118,21 +141,26 @@ def optimize_allocation(
         energy_array=energy,
         power_array=power,
     )
-    cost_at_best_locations = cost_at_best_locations.dropna(how="any", axis=0)
+    if cost_at_best_locations.isna().any().any():
+        raise ValueError(f"Selected turbines for {request.objective} have missing cost, energy or power values")
     cost_at_best_locations = cost_at_best_locations.sort_values(by=request.objective)
     cost_at_best_locations["CumSumEnergy"] = cost_at_best_locations["Energy"].cumsum() / 1000
+    locations.to_csv(locations_path)
     cost_at_best_locations.to_csv(cost_path)
 
     metadata = {
         "artifact_key": request.artifact_key,
         "objective": request.objective,
-        "spacing": int(request.spacing),
-        "num_slices": int(request.slice_count),
-        "num_turbines_mode": str(request.num_turbines),
-        "min_turbines": int(request.min_turbines),
-        "max_turbines": int(request.max_turbines),
-        "cost_threshold_eur_per_mwh": float(request.cost_threshold),
-        "axis": 0,
+        "min_distance_m": float(request.min_distance_m),
+        "generation_target_twh": float(request.generation_target_twh),
+        "energy_price_eur_per_mwh": solve_info["energy_price"],
+        "lp_bound_keur": solve_info["lp_bound"],
+        "objective_keur": solve_info["objective"],
+        "gap_relative": solve_info["gap"],
+        "solver": solve_info["solver"],
+        "cells_blocked_by_existing_turbines": int(blocked.sum()),
+        "solver_status": solve_info["status"],
+        "energy_gwh": solve_info["energy_gwh"],
     }
     metadata["generated_at_utc"] = datetime.now(timezone.utc).isoformat()
     metadata["locations_file"] = locations_path.name

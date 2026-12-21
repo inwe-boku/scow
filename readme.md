@@ -54,7 +54,7 @@ conda env create -n scow -f environment.yml
 ```
 For `cleo` installation and usage, refer to the [cleo GitHub page](https://github.com/sebwehrle/cleo).
 
-Apart from python, installations of GDAL, [R](https://www.r-project.org/) and a working [Gurobi](https://www.gurobi.com/) setup for the Python environment are also required.
+Apart from python, installations of GDAL and [R](https://www.r-project.org/) are required. Stage 4 uses [Gurobi](https://www.gurobi.com/) when `gurobipy` can be imported (the pixi environment installs it on macOS; a valid licence is then required) and HiGHS otherwise; for the integer program Gurobi is much faster and preferred.
 
 Stage 2 now expects its R package set to be restored ahead of execution. The tracked lockfile is `renv.lock`. The canonical bootstrap path is:
 
@@ -83,7 +83,7 @@ To run the focused validation suite from the Python environment:
 pytest
 ```
 
-The suite includes guarded checks for the stage-2 R runtime and the optional Gurobi solver path. Those checks will skip rather than fail when the corresponding runtime is not provisioned locally.
+The suite includes guarded checks for the stage-2 R runtime, which skip rather than fail when R is not provisioned locally. The stage-4 solver tests run with whichever solver is installed.
 
 ## Execution
 ### Configuration
@@ -100,8 +100,7 @@ study = ScowStudy.from_study_id(
     num_runs=500,              # repeated discrete-choice iterations
     selection_criterion="BIC", # "AIC" or "BIC"
     seed=42,                   # stage-2 replication seed
-    spacing=3,                 # stage-4 spacing rule in pixels
-    num_turbines="auto",       # stage-4 turbine-count rule
+    min_distance_m=450.0,      # stage-4 minimum distance between turbines (centre to centre)
 )
 
 data_ver = study.scenario
@@ -109,13 +108,11 @@ artifact_key = study.artifact_key
 num_runs = str(study.num_runs)
 selection_criterion = study.selection_criterion
 replication_seed = study.seed
-spacing = study.spacing
-nturbines = study.num_turbines
 
 rdir = Path(shutil.which("Rscript") or "Rscript")  # resolved from PATH at runtime
 ```
 
-The selected `study` is now the authoritative home for the current project defaults and assumptions. The legacy module-level aliases such as `data_ver`, `num_runs`, `spacing`, and `nturbines` are still exported for compatibility with the current scripts.
+The selected `study` is now the authoritative home for the current project defaults and assumptions. The legacy module-level aliases such as `data_ver` and `num_runs` are still exported for compatibility with the current scripts.
 
 Contract note:
 
@@ -174,7 +171,7 @@ Execute the scripts sequentially:
 
 3. **03_postprocess_wtp.py**: Computes the local social-cost artifact and writes `soco.nc` in `data/results`.
 
-4. **04_optimal_siting.py**: Solves the location optimization problem through the Python-native `gurobipy` stage-4 path, reusing validated chunk caches under `opt/` when possible and writing final results to `opt_locations_{artifact_key}_{objective}.csv` and `opt_cost_{artifact_key}_{objective}.csv` in `data/results`.
+4. **04_optimal_siting.py**: Chooses the cheapest turbine cells for the whole study area that produce the annual generation target (`generation_target`, TWh) with a minimum distance between turbines (`min_distance_m`), also to the existing turbines known at the decision date (`distance_existing_turbines` from stage 1). One statewide integer program: the objective is energy times cost per MWh, the minimum distance is written as clique constraints. The linear relaxation (HiGHS) gives a lower bound and the energy price; the integer problem is solved over cells with unit cost up to price + 5 EUR/MWh, with Gurobi when `gurobipy` is installed and HiGHS otherwise. It writes final results to `opt_locations_{artifact_key}_{objective}.csv` and `opt_cost_{artifact_key}_{objective}.csv` in `data/results`.
 
    Stage 4 now also writes `opt_meta_{artifact_key}_{objective}.json` sidecars and uses shared validators for the final `opt_locations_*` / `opt_cost_*` / `opt_meta_*` bundle contract.
 
@@ -198,7 +195,7 @@ The repository now includes a small focused validation suite covering:
 - stage-2 artifact handoff on a tiny synthetic design matrix
 - stage-3 social-cost dataset contract checks
 - stage-4 final-output bundle validation and loading
-- stage-4 chunk candidate/conflict semantics
+- stage-4 minimum-distance constraints and a brute-force check of the solver
 - stage-5 generation-target accounting
 - stage-4 to stage-5 artifact handoff on synthetic outputs
 - IGW scraper cache-contract validation
