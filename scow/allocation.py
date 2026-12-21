@@ -10,6 +10,7 @@ import xarray as xr
 
 from scow.analysis_atlas import load_analysis_atlas
 from scow.logging_utils import configure_script_logging
+from scow.artifact_validators import validate_stage4_metadata
 from scow.optimization import site_turbines
 from scow.paths import opt_cost_path, opt_locations_path, opt_metadata_path
 from scow.social_cost import get_social_cost_atlas
@@ -145,9 +146,6 @@ def optimize_allocation(
         raise ValueError(f"Selected turbines for {request.objective} have missing cost, energy or power values")
     cost_at_best_locations = cost_at_best_locations.sort_values(by=request.objective)
     cost_at_best_locations["CumSumEnergy"] = cost_at_best_locations["Energy"].cumsum() / 1000
-    locations.to_csv(locations_path)
-    cost_at_best_locations.to_csv(cost_path)
-
     metadata = {
         "artifact_key": request.artifact_key,
         "objective": request.objective,
@@ -155,8 +153,11 @@ def optimize_allocation(
         "generation_target_twh": float(request.generation_target_twh),
         "energy_price_eur_per_mwh": solve_info["energy_price"],
         "lp_bound_keur": solve_info["lp_bound"],
+        "mip_bound_keur": solve_info["mip_bound"],
+        "bound_keur": solve_info["bound"],
         "objective_keur": solve_info["objective"],
         "gap_relative": solve_info["gap"],
+        "solver_runtime_s": solve_info["runtime_s"],
         "solver": solve_info["solver"],
         "cells_blocked_by_existing_turbines": int(blocked.sum()),
         "solver_status": solve_info["status"],
@@ -165,7 +166,12 @@ def optimize_allocation(
     metadata["generated_at_utc"] = datetime.now(timezone.utc).isoformat()
     metadata["locations_file"] = locations_path.name
     metadata["cost_file"] = cost_path.name
-    metadata_path.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
+    # Check the metadata (target, bounds, gap) before anything is written.
+    validate_stage4_metadata(metadata, artifact_key=request.artifact_key, objective=request.objective)
+    metadata_text = json.dumps(metadata, indent=2, sort_keys=True, allow_nan=False) + "\n"
+    locations.to_csv(locations_path)
+    cost_at_best_locations.to_csv(cost_path)
+    metadata_path.write_text(metadata_text)
     logger.info("Wrote stage-4 costs for %s to %s", request.objective, cost_path)
     return OptimizationArtifacts(
         scenario=request.scenario,

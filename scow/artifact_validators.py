@@ -20,8 +20,11 @@ STAGE4_METADATA_REQUIRED_KEYS = {
     "generation_target_twh",
     "energy_price_eur_per_mwh",
     "lp_bound_keur",
+    "mip_bound_keur",
+    "bound_keur",
     "objective_keur",
     "gap_relative",
+    "solver_runtime_s",
     "energy_gwh",
     "solver",
     "solver_status",
@@ -48,6 +51,36 @@ def validate_soco_dataset(dataset: xr.Dataset) -> xr.Dataset:
     return dataset
 
 
+def _validate_stage4_certificate(metadata: Mapping[str, object]) -> None:
+    """Objective, bounds, gap and run time must be finite and consistent: bound_keur = max(lp_bound_keur,
+    mip_bound_keur) <= objective_keur and gap_relative = (objective_keur - bound_keur) / objective_keur (0 if the
+    objective is at or below the bound, None if the objective is 0 and the bound below it)."""
+    def number(key, nullable=False):
+        value = metadata[key]
+        if value is None and nullable:
+            return None
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not np.isfinite(value):
+            raise ValueError(f"stage-4 metadata: {key} must be a finite number")
+        return float(value)
+
+    objective, lp_bound, bound = number("objective_keur"), number("lp_bound_keur"), number("bound_keur")
+    mip_bound, runtime = number("mip_bound_keur", nullable=True), number("solver_runtime_s")
+    tol = 1e-6 * max(1.0, abs(objective))
+    expected_bound = lp_bound if mip_bound is None else max(lp_bound, mip_bound)
+    if abs(bound - expected_bound) > tol or bound > objective + tol or runtime < 0:
+        raise ValueError("stage-4 metadata: bound_keur must equal max(lp_bound_keur, mip_bound_keur) and not exceed "
+                         "objective_keur; solver_runtime_s must not be negative")
+    gap = metadata["gap_relative"]
+    if objective <= bound:
+        ok = gap is not None and abs(float(gap)) <= 1e-9
+    elif objective == 0:
+        ok = gap is None
+    else:
+        ok = gap is not None and np.isclose(float(gap), (objective - bound) / abs(objective), rtol=1e-6, atol=1e-9)
+    if not ok:
+        raise ValueError("stage-4 metadata: gap_relative does not match (objective_keur - bound_keur) / objective_keur")
+
+
 def validate_stage4_metadata(
     metadata: Mapping[str, object],
     *,
@@ -70,8 +103,9 @@ def validate_stage4_metadata(
     if objective is not None and meta_objective != objective:
         raise ValueError(f"Metadata objective {meta_objective} does not match expected {objective}")
 
-    if not float(metadata["energy_gwh"]) >= float(metadata["generation_target_twh"]) * 1000 * (1 - 1e-9):
+    if not float(metadata["energy_gwh"]) >= float(metadata["generation_target_twh"]) * 1000 - 1e-6:  # 1 kWh/a
         raise ValueError("stage-4 metadata: the selected turbines miss the generation target")
+    _validate_stage4_certificate(metadata)
 
     expected_locations = opt_locations_path(str(metadata["artifact_key"]), meta_objective).name
     expected_cost = opt_cost_path(str(metadata["artifact_key"]), meta_objective).name

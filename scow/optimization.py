@@ -10,12 +10,16 @@ Minimum distance: two turbines may not stand closer than ``min_distance_m`` (cel
 one constraint per conflicting pair, the rule is written with cliques: cell patterns in which every pair is too
 close, placed at every grid position. This is exact (every conflicting pair lies in some placed pattern) and gives a
 much tighter linear relaxation than pairwise constraints.
+
+Solution: a quick start solution, then one integer problem over all candidates that could still beat it (see
+``site_turbines``); the reported gap is proven for the full problem.
 """
 
 from __future__ import annotations
 
 import itertools
 import logging
+import time
 
 import networkx as nx
 import numpy as np
@@ -105,13 +109,19 @@ def siting_model(cost: np.ndarray, energy: np.ndarray, *, cell_m: float, min_dis
 
 
 def solve_siting(weights, energy_i, packing, *, target_gwh: float, mip_gap: float, time_limit_s: float | None,
-                 threads: int = 4):
+                 threads: int = 4, start: np.ndarray | None = None):
     """Minimise ``weights @ x`` s.t. ``energy_i @ x >= target_gwh``, ``packing @ x <= 1``, x binary. Uses Gurobi when
-    gurobipy is installed (``threads`` applies to Gurobi only), otherwise HiGHS through scipy.
+    gurobipy is installed (``threads`` and the 0/1 MIP ``start`` apply to Gurobi only), otherwise HiGHS through scipy.
 
     Returns (x, info). ``x`` is None if no integer solution was found; ``info["infeasible"]`` then tells whether the
-    problem is proven infeasible (otherwise the solver stopped, e.g. at the time limit)."""
+    problem is proven infeasible (otherwise the solver stopped, e.g. at the time limit). ``info["bound"]`` is the
+    solver's lower bound on the optimum of this problem (None if unavailable), ``info["runtime_s"]`` its run time.
+    ``time_limit_s`` counts from the call, model construction included."""
     n = len(weights)
+    started = time.monotonic()
+
+    def left() -> float | None:
+        return None if time_limit_s is None else max(0.0, time_limit_s - (time.monotonic() - started))
     try:
         import gurobipy as gp
         from gurobipy import GRB
@@ -126,42 +136,64 @@ def solve_siting(weights, energy_i, packing, *, target_gwh: float, mip_gap: floa
             env.start()
             with gp.Model("scow_stage4", env=env) as model:
                 model.Params.MIPGap = mip_gap
-                if time_limit_s is not None:
-                    model.Params.TimeLimit = time_limit_s
                 x = model.addMVar(n, vtype=GRB.BINARY, obj=weights)
                 model.addConstr(energy_i @ x >= target_gwh, name="energy")
                 model.addConstr(packing @ x <= 1, name="spacing")
+                if start is not None:
+                    x.Start = start
+                if time_limit_s is not None:
+                    model.Params.TimeLimit = left()
                 model.optimize()
-                info = dict(solver="gurobi", status=int(model.Status), infeasible=model.Status == GRB.INFEASIBLE)
+                try:
+                    bound = float(model.ObjBound)
+                except (gp.GurobiError, AttributeError):
+                    bound = None
+                info = dict(solver="gurobi", status=int(model.Status), infeasible=model.Status == GRB.INFEASIBLE,
+                            bound=_finite(bound), runtime_s=time.monotonic() - started)
                 return (x.X.copy() if model.SolCount > 0 else None), info
     from scipy.optimize import Bounds, LinearConstraint, milp
 
     constraints = [LinearConstraint(sp.csr_matrix(energy_i), target_gwh, np.inf), LinearConstraint(packing, -np.inf, 1)]
     options = dict(mip_rel_gap=mip_gap, disp=False)
     if time_limit_s is not None:
-        options["time_limit"] = time_limit_s
+        options["time_limit"] = left()
     res = milp(weights, constraints=constraints, integrality=np.ones(n), bounds=Bounds(0, 1), options=options)
-    return res.x, dict(solver="highs", status=int(res.status), infeasible=res.status == 2)
+    return res.x, dict(solver="highs", status=int(res.status), infeasible=res.status == 2,
+                       bound=_finite(getattr(res, "mip_dual_bound", None)), runtime_s=time.monotonic() - started)
+
+
+def _finite(value) -> float | None:
+    """``value`` as float, or None if missing or not finite (solvers report +-1e100 or inf for "no bound")."""
+    if value is None:
+        return None
+    value = float(value)
+    return value if np.isfinite(value) and abs(value) < 1e90 else None
 
 
 def relative_gap(objective: float, bound: float) -> float | None:
-    """(objective - bound) / |bound|; 0 if both are equal, None if undefined (bound 0, objective above it)."""
+    """(objective - bound) / |objective| (Gurobi's definition); 0 if the objective is at or below the bound, None if
+    undefined (objective 0, bound below it)."""
     if objective <= bound:
         return 0.0
-    return None if bound == 0 else (objective - bound) / abs(bound)
+    return None if objective == 0 else (objective - bound) / abs(objective)
 
 
-def energy_price(weights, energy_i, packing, *, target_gwh: float) -> tuple[float, float]:
-    """Solve the linear relaxation with HiGHS; return (objective in kEUR/a, shadow price of the energy target in
-    EUR/MWh). The shadow price is the marginal cost of one more MWh."""
+def lp_relaxation(weights, energy_i, packing, *, target_gwh: float,
+                  time_limit_s: float | None = None) -> tuple[float, float, np.ndarray]:
+    """Solve the linear relaxation with HiGHS. Returns its objective L (kEUR/a, a lower bound on every integer
+    solution), the shadow price of the energy target (EUR/MWh, the marginal cost of one more MWh) and the reduced
+    cost d_i >= 0 of every candidate (kEUR/a): by LP duality every solution with x_i = 1 costs at least L + d_i.
+    ``time_limit_s`` counts from the call, building the matrices included."""
     from scipy.optimize import linprog
 
+    started = time.monotonic()
     a_ub = sp.vstack([-sp.csr_matrix(energy_i), packing]).tocsr()
     b_ub = np.r_[-target_gwh, np.ones(packing.shape[0])]
-    res = linprog(weights, A_ub=a_ub, b_ub=b_ub, bounds=(0, 1), method="highs")
+    options = {} if time_limit_s is None else dict(time_limit=max(0.0, time_limit_s - (time.monotonic() - started)))
+    res = linprog(weights, A_ub=a_ub, b_ub=b_ub, bounds=(0, 1), method="highs", options=options)
     if res.status != 0:
         raise RuntimeError(f"Linear relaxation failed: {res.message}")
-    return float(res.fun), float(-res.ineqlin.marginals[0])
+    return float(res.fun), float(-res.ineqlin.marginals[0]), np.maximum(np.asarray(res.lower.marginals, float), 0.0)
 
 
 def prune(weights, energy_i, packing, keep):
@@ -191,71 +223,127 @@ def greedy_siting(weights, energy_i, packing, *, target_gwh: float) -> np.ndarra
 
 
 PRUNE_MARGIN_EUR_PER_MWH = 5.0
+RESTRICTED_TIME_S = 60.0
+# The problem is defined with the exact target; bounds and gap refer to it. A solver solution is accepted if it falls
+# short by at most this much (1 kWh/a), which only absorbs the solvers' round-off (feasibility tolerance about 1e-6);
+# it does not relax the problem. The stage-4 metadata validator uses the same tolerance. The certificate (bound and
+# gap) therefore holds up to this numerical tolerance: a solution short of the target by less than 1 kWh/a may cost
+# slightly less than the exact optimum.
+TARGET_TOLERANCE_GWH = 1e-6
 
 
 def site_turbines(cost: np.ndarray, energy: np.ndarray, *, cell_m: float, min_distance_m: float, target_gwh: float,
-                  blocked: np.ndarray | None = None, mip_gap: float = 1e-3, time_limit_s: float | None = 180,
+                  blocked: np.ndarray | None = None, mip_gap: float = 1e-3, time_limit_s: float | None = 6 * 3600,
                   threads: int = 4):
     """Turbine cells that produce ``target_gwh`` per year under the minimum distance at the lowest cost found, with
-    the distance to the lowest possible cost reported.
+    a proven bound on the distance to the lowest possible cost.
 
-    1. The linear relaxation over ALL candidates gives the lower bound L (no integer solution can be cheaper) and the
-       energy price p (EUR/MWh).
-    2. The integer problem is solved over the cells with unit cost <= p + margin (``time_limit_s`` per pass). The best
-       solution U over all passes is kept; U - L bounds its distance to the optimum over all candidates.
-    3. If the restricted problem is infeasible, or (U - L) / L exceeds ``mip_gap``, the margin is doubled and step 2
-       repeated, until all candidates are in. Dropped cells may be needed, e.g. because whole turbines overshoot the
-       target. If a pass ends without a solution at the time limit, widening stops.
-    4. If no pass found a solution, the greedy solution (cheapest first, skipping conflicts) is used.
-    Even the exact integer optimum may lie more than ``mip_gap`` above L; the gap is reported, not guaranteed.
+    1. The linear relaxation over ALL candidates gives the lower bound L, the energy price p and reduced costs d_i.
+    2. Start solution U: the integer problem over the cells with unit cost <= p + 5 EUR/MWh (at most
+       ``RESTRICTED_TIME_S``); if it has none, the greedy solution. If (U - L) / U <= ``mip_gap``, done.
+    3. Otherwise ONE integer problem over all candidates except those that provably cannot be in a solution cheaper
+       than U (L + d_i > U), started from U. Its bound is valid for the full problem, because every solution at most
+       as expensive as U uses only kept cells.
+    ``time_limit_s`` covers all steps together. The reported gap is (U - B) / U with B = max(L, solver bound of
+    step 3).
 
     Returns (locations, info): ``locations`` holds grid row ``l`` and column ``b`` of each turbine; ``info`` the
-    objective U and bound L (kEUR/a), the relative gap (None if undefined), the energy price, the solver and its
-    status, the achieved energy and the number of kept candidates.
+    objective U, the bounds L (``lp_bound``), of step 3 (``mip_bound``, None if not run or unavailable) and B
+    (``bound``), the gap (None if undefined), the energy price, the solver and status of the last integer solve (or
+    "greedy"), the achieved energy, the candidates kept in step 3 and the run time. Every solver solution is checked
+    against target and minimum distance before it is used.
     """
+    started = time.monotonic()
+
+    def remaining() -> float | None:
+        return None if time_limit_s is None else max(0.0, time_limit_s - (time.monotonic() - started))
+
     cells, weights, energy_i, packing = siting_model(cost, energy, cell_m=cell_m, min_distance_m=min_distance_m,
                                                      blocked=blocked)
     if energy_i.sum() < target_gwh:
         raise ValueError(f"Target {target_gwh} GWh exceeds the energy of all candidates ({energy_i.sum():.0f} GWh)")
-    lp_bound, price = energy_price(weights, energy_i, packing, target_gwh=target_gwh)
-    margin = PRUNE_MARGIN_EUR_PER_MWH
-    best = None  # (objective, chosen candidates, solver info, kept candidates)
-    while True:
-        keep = weights <= (price + margin) * energy_i
-        x, info = solve_siting(*prune(weights, energy_i, packing, keep), target_gwh=target_gwh, mip_gap=mip_gap,
-                               time_limit_s=time_limit_s, threads=threads)
-        if x is not None:
+    n = len(weights)
+
+    def feasible(chosen: np.ndarray) -> bool:
+        x = np.zeros(n)
+        x[chosen] = 1.0
+        ok = energy_i[chosen].sum() >= target_gwh - TARGET_TOLERANCE_GWH and (packing @ x).max(initial=0) <= 1
+        if not ok:
+            logging.warning("Stage 4: the solver's solution misses the target or the minimum distance; not used")
+        return ok
+
+    lp_bound, price, reduced = lp_relaxation(weights, energy_i, packing, target_gwh=target_gwh,
+                                             time_limit_s=remaining())
+    logging.info("Stage 4: %s candidates, %s spacing rows; LP bound %.0f kEUR/a, energy price %.2f EUR/MWh (%.0f s)",
+                 n, packing.shape[0], lp_bound, price, time.monotonic() - started)
+
+    chosen, info = None, None
+    keep = weights <= (price + PRUNE_MARGIN_EUR_PER_MWH) * energy_i
+    restricted = prune(weights, energy_i, packing, keep)
+    budget = RESTRICTED_TIME_S if remaining() is None else min(RESTRICTED_TIME_S, remaining())
+    if keep.any() and budget > 0:
+        x, info = solve_siting(*restricted, target_gwh=target_gwh, mip_gap=mip_gap,
+                               time_limit_s=budget, threads=threads)
+        if x is not None and feasible(np.flatnonzero(keep)[x > 0.5]):
             chosen = np.flatnonzero(keep)[x > 0.5]
-            if best is None or weights[chosen].sum() < best[0]:
-                best = (float(weights[chosen].sum()), chosen, info, int(keep.sum()))
-        elif not info["infeasible"]:
-            logging.warning("Stage 4: the solver stopped without a solution (%s status %s)", info["solver"], info["status"])
-            break
-        gap = None if best is None else relative_gap(best[0], lp_bound)
-        if (gap is not None and gap <= mip_gap) or keep.all():
-            break
-        margin *= 2
-        logging.info("Stage 4: gap to the lower bound %s; widening the margin to %.0f EUR/MWh",
-                     "undefined" if gap is None else f"{100 * gap:.3f} %", margin)
-    if best is None:
-        if keep.all() and info["infeasible"]:
-            raise ValueError("The target cannot be reached under the minimum distance")
-        logging.warning("Stage 4: using the greedy solution")
+        logging.info("Stage 4: start problem with %s cells: %s status %s, %s", int(keep.sum()), info["solver"],
+                     info["status"], "no solution" if chosen is None else f"{weights[chosen].sum():.0f} kEUR/a")
+    if chosen is None:
         try:
             chosen = np.flatnonzero(greedy_siting(weights, energy_i, packing, target_gwh=target_gwh) > 0.5)
-        except ValueError as err:
+            info = dict(solver="greedy", status=-1)
+            logging.info("Stage 4: greedy start solution %.0f kEUR/a", weights[chosen].sum())
+        except ValueError:
+            logging.warning("Stage 4: no start solution")
+
+    mip_bound, kept = None, n
+    upper = np.inf if chosen is None else float(weights[chosen].sum())
+    gap = None if chosen is None else relative_gap(upper, lp_bound)
+    if gap is not None and gap <= mip_gap:
+        logging.info("Stage 4: the start solution is within %.3f %% of the LP bound; no further solve", 100 * gap)
+    elif remaining() == 0:
+        if chosen is None:
+            raise RuntimeError("No solution: the time limit was reached before the full problem")
+        logging.warning("Stage 4: time limit reached before the full problem")
+    else:
+        keep = np.ones(n, bool)
+        start = None
+        if chosen is not None:
+            keep = lp_bound + reduced <= upper + 1e-6 * max(1.0, abs(upper))
+            keep[chosen] = True
+            start = np.isin(np.flatnonzero(keep), chosen).astype(float)
+        kept = int(keep.sum())
+        logging.info("Stage 4: full problem over %s of %s candidates (the others cannot beat the start solution), "
+                     "time limit %s", kept, n, "none" if remaining() is None else f"{remaining():.0f} s")
+        x, full = solve_siting(*prune(weights, energy_i, packing, keep), target_gwh=target_gwh, mip_gap=mip_gap,
+                               time_limit_s=remaining(), threads=threads, start=start)
+        mip_bound = full["bound"]
+        logging.info("Stage 4: full problem: %s status %s, bound %s, %.0f s", full["solver"], full["status"],
+                     "none" if mip_bound is None else f"{mip_bound:.0f} kEUR/a", full["runtime_s"])
+        if x is not None:
+            found = np.flatnonzero(keep)[x > 0.5]
+            if feasible(found) and weights[found].sum() < upper:
+                chosen, upper = found, float(weights[found].sum())
+        if full["infeasible"] and chosen is not None:
+            logging.warning("Stage 4: the solver reports the full problem infeasible although the start solution is "
+                            "feasible (numerical trouble); keeping the start solution")
+        if chosen is None:
+            if full["infeasible"]:
+                raise ValueError("The target cannot be reached under the minimum distance")
             raise RuntimeError("No solution: the solver stopped without one and the greedy heuristic did not reach "
-                               "the target (which does not prove that the target is unreachable)") from err
-        best = (float(weights[chosen].sum()), chosen, dict(solver="greedy", status=-1), len(keep))
-    objective, chosen, info, kept = best
-    gap = relative_gap(objective, lp_bound)
+                               "the target (which does not prove that the target is unreachable)")
+        info = full
+
+    bound = lp_bound if mip_bound is None else max(lp_bound, mip_bound)
+    gap = relative_gap(upper, bound)
+    runtime = time.monotonic() - started
     locations = pd.DataFrame({"l": cells[chosen, 0], "b": cells[chosen, 1]}).sort_values(["l", "b"], ignore_index=True)
     logging.info(
-        "Stage 4: %s turbines, %.1f GWh/a, objective %.0f kEUR/a, lower bound %.0f (gap %s), "
-        "energy price %.2f EUR/MWh, %s of %s candidates kept, %s status %s",
-        len(chosen), energy_i[chosen].sum(), objective, lp_bound, "undefined" if gap is None else f"{100 * gap:.3f} %",
-        price, kept, len(keep), info["solver"], info["status"],
+        "Stage 4: %s turbines, %.1f GWh/a, objective %.0f kEUR/a, bound %.0f (LP %.0f), gap %s, energy price %.2f "
+        "EUR/MWh, %s status %s, %.0f s",
+        len(chosen), energy_i[chosen].sum(), upper, bound, lp_bound, "undefined" if gap is None else f"{100 * gap:.3f} %",
+        price, info["solver"], info["status"], runtime,
     )
-    return locations, dict(solver=info["solver"], status=info["status"], objective=objective, lp_bound=lp_bound,
-                           gap=gap, energy_price=price, energy_gwh=float(energy_i[chosen].sum()), kept=kept,
-                           candidates=len(keep))
+    return locations, dict(solver=info["solver"], status=info["status"], objective=upper, lp_bound=lp_bound,
+                           mip_bound=mip_bound, bound=bound, gap=gap, energy_price=price,
+                           energy_gwh=float(energy_i[chosen].sum()), kept=kept, candidates=n, runtime_s=runtime)
