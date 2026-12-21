@@ -34,8 +34,9 @@ r-fastglm = "*"
 cleo = { path = "../cleo", editable = true }
 
 # Stage 4 solves its integer program with Gurobi on the Mac (licence from the usual gurobi.lic); HiGHS elsewhere.
+# 13.0.3 is the newest version the Gurobi Compute Server in use supports.
 [target.osx-arm64.pypi-dependencies]
-gurobipy = "*"
+gurobipy = "==13.0.3"
 
 # R packages come from conda-forge here; renv.lock stays the reference on the Mac.
 [activation.env]
