@@ -118,17 +118,22 @@ def solve_siting(weights, energy_i, packing, *, target_gwh: float, mip_gap: floa
     except ImportError:
         gp = None
     if gp is not None:
-        model = gp.Model("scow_stage4")
-        model.Params.Threads = threads
-        model.Params.MIPGap = mip_gap
-        if time_limit_s is not None:
-            model.Params.TimeLimit = time_limit_s
-        x = model.addMVar(n, vtype=GRB.BINARY, obj=weights)
-        model.addConstr(energy_i @ x >= target_gwh, name="energy")
-        model.addConstr(packing @ x <= 1, name="spacing")
-        model.optimize()
-        info = dict(solver="gurobi", status=int(model.Status), infeasible=model.Status == GRB.INFEASIBLE)
-        return (x.X if model.SolCount > 0 else None), info
+        # Some Compute Server configurations run one thread unless ThreadLimit and Threads are both set to the same
+        # number before the environment starts. env.start() still reads gurobi.lic (including compute-server settings).
+        with gp.Env(empty=True) as env:
+            env.setParam("ThreadLimit", threads)
+            env.setParam("Threads", threads)
+            env.start()
+            with gp.Model("scow_stage4", env=env) as model:
+                model.Params.MIPGap = mip_gap
+                if time_limit_s is not None:
+                    model.Params.TimeLimit = time_limit_s
+                x = model.addMVar(n, vtype=GRB.BINARY, obj=weights)
+                model.addConstr(energy_i @ x >= target_gwh, name="energy")
+                model.addConstr(packing @ x <= 1, name="spacing")
+                model.optimize()
+                info = dict(solver="gurobi", status=int(model.Status), infeasible=model.Status == GRB.INFEASIBLE)
+                return (x.X.copy() if model.SolCount > 0 else None), info
     from scipy.optimize import Bounds, LinearConstraint, milp
 
     constraints = [LinearConstraint(sp.csr_matrix(energy_i), target_gwh, np.inf), LinearConstraint(packing, -np.inf, 1)]
