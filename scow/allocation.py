@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import datetime, timezone
 import logging
@@ -105,8 +106,13 @@ def optimize_allocation(
     existing_km: xr.DataArray,
     social_cost: xr.Dataset,
     logger: logging.Logger | logging.LoggerAdapter | None = None,
+    excluded: np.ndarray | None = None,
+    exclusion: str | None = None,
 ) -> OptimizationArtifacts:
-    """Solve one stage-4 siting objective and write the canonical artifacts."""
+    """Solve one stage-4 siting objective and write the canonical artifacts.
+
+    ``excluded`` (boolean, on the grid of ``energy``) marks further cells where no turbine may stand, e.g. cells
+    outside a common cell set or protected areas; ``exclusion`` names it in the metadata."""
 
     if logger is None:
         logger = configure_script_logging("stage4")
@@ -126,6 +132,14 @@ def optimize_allocation(
     if np.isnan(existing_np[eligible]).any():
         raise ValueError("distance_existing_turbines is missing at cells that are candidates for stage 4")
     blocked = existing_np * 1000 < request.min_distance_m
+    by_existing = int(blocked.sum())
+    if (excluded is None) != (exclusion is None):
+        raise ValueError("give both excluded and exclusion, or neither")
+    if excluded is not None:
+        excluded = np.asarray(excluded)
+        if excluded.dtype != bool or excluded.shape != blocked.shape:
+            raise ValueError(f"excluded must be a boolean array of shape {blocked.shape}")
+        blocked = blocked | excluded
     locations, solve_info = site_turbines(
         cost_np,
         energy_np,
@@ -159,7 +173,10 @@ def optimize_allocation(
         "gap_relative": solve_info["gap"],
         "solver_runtime_s": solve_info["runtime_s"],
         "solver": solve_info["solver"],
-        "cells_blocked_by_existing_turbines": int(blocked.sum()),
+        "cells_blocked_by_existing_turbines": by_existing,
+        "exclusion": exclusion,
+        "cells_excluded": None if excluded is None else int(excluded.sum()),
+        "excluded_sha256": None if excluded is None else hashlib.sha256(np.packbits(excluded).tobytes()).hexdigest(),
         "solver_status": solve_info["status"],
         "energy_gwh": solve_info["energy_gwh"],
     }

@@ -81,6 +81,23 @@ def _validate_stage4_certificate(metadata: Mapping[str, object]) -> None:
         raise ValueError("stage-4 metadata: gap_relative does not match (objective_keur - bound_keur) / objective_keur")
 
 
+def _validate_stage4_exclusion(metadata: Mapping[str, object]) -> None:
+    """Optional exclusion mask: name, cell count and hash are all given or all absent (None)."""
+    keys = ("exclusion", "cells_excluded", "excluded_sha256")
+    given = [metadata.get(k) is not None for k in keys]
+    if any(given) and not all(given):
+        raise ValueError("stage-4 metadata: exclusion, cells_excluded and excluded_sha256 must be given together")
+    if all(given):
+        if not (isinstance(metadata["exclusion"], str) and metadata["exclusion"].strip()):
+            raise ValueError("stage-4 metadata: exclusion must be a non-empty name")
+        sha = metadata["excluded_sha256"]
+        count = metadata["cells_excluded"]
+        if not (isinstance(count, int) and not isinstance(count, bool) and count >= 0):
+            raise ValueError("stage-4 metadata: cells_excluded must be a non-negative integer")
+        if not (isinstance(sha, str) and len(sha) == 64 and all(c in "0123456789abcdef" for c in sha)):
+            raise ValueError("stage-4 metadata: excluded_sha256 must be a SHA-256 hex digest")
+
+
 def validate_stage4_metadata(
     metadata: Mapping[str, object],
     *,
@@ -106,6 +123,7 @@ def validate_stage4_metadata(
     if not float(metadata["energy_gwh"]) >= float(metadata["generation_target_twh"]) * 1000 - 1e-6:  # 1 kWh/a
         raise ValueError("stage-4 metadata: the selected turbines miss the generation target")
     _validate_stage4_certificate(metadata)
+    _validate_stage4_exclusion(metadata)
 
     expected_locations = opt_locations_path(str(metadata["artifact_key"]), meta_objective).name
     expected_cost = opt_cost_path(str(metadata["artifact_key"]), meta_objective).name
